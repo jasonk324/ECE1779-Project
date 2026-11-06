@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: robot-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: robot-api
+  template:
+    metadata:
+      labels:
+        app: robot-api
+    spec:
+      containers:
+        - name: robot-api
+          image: robot-api:1.0
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 3000
+
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: robot-api
+spec:
+  selector:
+    app: robot-api
+  ports:
+    - protocol: TCP
+      port: 3000
+      targetPort: 3000
+  type: ClusterIP
