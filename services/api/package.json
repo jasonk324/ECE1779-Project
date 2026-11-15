@@ -5,8 +5,6 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
-    "build": "tsc",
-    "typecheck": "tsc --noEmit",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -17,10 +15,5 @@
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "pg": "^8.23.1"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/pg": "^8.23.1",
-    "typescript": "^7.0.2"
   }
 }

@@ -1,8 +1,7 @@
-import pool from "./pool";
-import type { AuthUserRow, UserRole, UserRow } from "../../../common/common";
+const pool = require("./pool");
 
-export async function getUserById(id: string): Promise<UserRow | null> {
-    const result = await pool.query<UserRow>(
+async function getUserById(id) {
+    const result = await pool.query(
         "SELECT id, username, role FROM users WHERE id = $1",
         [id]
     );
@@ -11,8 +10,8 @@ export async function getUserById(id: string): Promise<UserRow | null> {
 }
 
 // Includes the password hash so the authentication layer can verify a login.
-export async function getUserByUsername(username: string): Promise<AuthUserRow | null> {
-    const result = await pool.query<AuthUserRow>(
+async function getUserByUsername(username) {
+    const result = await pool.query(
         "SELECT * FROM users WHERE username = $1",
         [username]
     );
@@ -21,8 +20,8 @@ export async function getUserByUsername(username: string): Promise<AuthUserRow |
 }
 
 // Hash the password before calling this function.
-export async function addNewUser(username: string, passwordHash: string, role: UserRole = "agent"): Promise<UserRow> {
-    const result = await pool.query<UserRow>(
+async function addNewUser(username, passwordHash, role = "agent") {
+    const result = await pool.query(
         `INSERT INTO users (username, password_hash, role)
          VALUES ($1, $2, $3)
          RETURNING id, username, role`,
@@ -32,3 +31,4 @@ export async function addNewUser(username: string, passwordHash: string, role: U
     return result.rows[0];
 }
 
+module.exports = { getUserById, getUserByUsername, addNewUser };

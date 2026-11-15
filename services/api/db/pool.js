@@ -1,4 +1,4 @@
-import { Pool } from "pg";
+const { Pool } = require("pg");
 
 const pool = new Pool({
     host: process.env.PGHOST || "postgres",
@@ -8,4 +8,4 @@ const pool = new Pool({
     database: process.env.PGDATABASE || "robot_simulation"
 });
 
-export default pool;
+module.exports = pool;
