@@ -1,0 +1,11 @@
+# Local dependency installs and build output
+node_modules/
+dist/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# npm diagnostics
+npm-debug.log*
