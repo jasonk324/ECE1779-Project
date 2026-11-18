@@ -1,10 +1,9 @@
 import express from "express";
 import cors from "cors";
 import http from "node:http";
+import pg from "pg";
 import { WebSocketServer } from "ws";
 import { CLICK, registerHandler } from "../../../common/commmon.js";
-//const { Client } = require("pg");
-//const transaction = require("./db/transaction");
 
 const app = express();
 const server = http.createServer(app);
@@ -31,6 +30,16 @@ function handle(_req, res) {
     res.json({ message: "Hello from the API" });
 }
 registerHandler("api", app, CLICK, handle);
+
+if (process.env.PGHOST) {
+    const client = new pg.Client({ connectionTimeoutMillis: 5000 });
+    await client.connect();
+    try {
+        await client.query("SELECT 1");
+    } finally {
+        await client.end();
+    }
+}
 
 server.listen(port, () => {
     console.log(`API listening on port ${port}`);
