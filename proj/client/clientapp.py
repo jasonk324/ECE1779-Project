@@ -114,12 +114,18 @@ def parseConfig(path: str | Path = DEFAULT_CONFIG_PATH) -> Device:
 
 def attemptAuthentication(
     device: Device, registration_url: str, username: str, password: str
-) -> bool:
+) -> dict | None:
     payload = {
         "deviceid": device.device_id,
         "devicename": device.device_name,
         "username": username,
         "password": password,
+        "updateintervalseconds": device.update_interval_seconds,
+        "sensors": [
+            {"sensorname": sensor.sensor_name, "unit": sensor.sensor_data_type,
+             "unitname": sensor.unit_name}
+            for sensor in device.sensors
+        ],
     }
     request = Request(
         registration_url,
@@ -129,12 +135,14 @@ def attemptAuthentication(
     )
     try:
         with urlopen(request, timeout=5) as response:
-            return 200 <= response.status < 300
+            return json.load(response)["mqtt"]
     except HTTPError as error:
         print(f"Registration failed (HTTP {error.code}).", file=sys.stderr)
     except (URLError, TimeoutError) as error:
         print(f"Could not reach the registration endpoint: {error}", file=sys.stderr)
-    return False
+    except (ValueError, KeyError, TypeError):
+        print("Registration response did not include MQTT details.", file=sys.stderr)
+    return None
 
 
 def main() -> int:
@@ -147,8 +155,10 @@ def main() -> int:
     device = parseConfig()
     username = input("Username: ").strip()
     password = getpass("Password: ")
-    if not attemptAuthentication(device, args.registration_url, username, password):
+    mqtt = attemptAuthentication(device, args.registration_url, username, password)
+    if not mqtt:
         return 1
+    print(f"MQTT endpoint: {mqtt['endpoint']} ({mqtt['topic']})")
 
     for sensor in device.sensors:
         reading = GENERATORS[sensor.sensor_data_type]()
