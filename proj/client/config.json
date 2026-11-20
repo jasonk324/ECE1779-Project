@@ -1,0 +1,28 @@
+{
+    "deviceid": "device-001",
+    "devicename": "example_device",
+    "updateintervalseconds": 1,
+    "sensors" : [
+        {
+            "sensorname" : "Temperature",
+            "unitname" : "Celsius",
+            "unit": "r",
+            "readbuffer" : "output/path1",
+            "regex" : ".*"
+        },
+        {
+            "sensorname" : "Battery",
+            "unitname" : "%",
+            "unit": "r",
+            "readbuffer" : "output/path2",
+            "regex" : ".*"
+        }
+        ,
+        {
+            "sensorname" : "Position",
+            "unit": "2d",
+            "readbuffer" : "output/path3",
+            "regex" : "\\((\\d+),(\\d+)\\)"
+        }
+    ]
+}
