@@ -5,4 +5,6 @@ export const managerMessages = {
     status: createMessage("/status", "GET"),
     restart: createMessage("/restart", "POST"),
     registerClient: createMessage("/registerclient", "POST"),
+    listDevices: createMessage("/devices", "GET"),
+    deviceReadings: createMessage("/devices/:deviceid/readings", "GET"),
 };
