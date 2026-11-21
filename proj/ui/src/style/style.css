@@ -121,3 +121,64 @@ h1 {
     font: inherit;
     cursor: pointer;
 }
+
+.form {
+    display: grid;
+    gap: 1rem;
+    max-width: 48rem;
+}
+
+.form fieldset {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 0.75rem;
+    border: 1px solid #d4dbe3;
+    border-radius: 0.5rem;
+}
+
+.form label {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.9em;
+}
+
+.form input {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #a9b4c0;
+    border-radius: 0.25rem;
+    font: inherit;
+}
+
+.sensor-row {
+    display: grid;
+    grid-template-columns: 2fr 1.5fr 1.5fr auto;
+    grid-column: 1 / -1;
+    gap: 0.5rem;
+}
+
+.actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.page button.primary {
+    border-color: #263548;
+    background: #263548;
+    color: white;
+}
+
+.page button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.badge {
+    padding: 0.1rem 0.5rem;
+    border-radius: 1rem;
+    background: #eef1f4;
+    font-size: 0.85em;
+}
+
+.badge.running { background: #def7ec; color: #03543f; }
+.badge.starting { background: #fdf6b2; color: #723b13; }
+.badge.failed { background: #fde8e8; color: #9b1c1c; }

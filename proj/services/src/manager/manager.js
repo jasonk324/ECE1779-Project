@@ -166,6 +166,31 @@ for (const [message, handler] of [
     });
 }
 
+// Simulated devices live in the simulator service; the API forwards these requests to it.
+const simulatorUrl = process.env.SIMULATOR_URL || "http://simulator:4000";
+
+async function proxyToSimulator(req, res) {
+    const response = await fetch(new URL(req.originalUrl.replace(/^\/api/, ""), simulatorUrl), {
+        method: req.method,
+        headers: { "Content-Type": "application/json" },
+        body: req.method === "POST" ? JSON.stringify(req.body) : undefined,
+        signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 204) return res.status(204).end();
+    res.status(response.status).json(await response.json());
+}
+
+for (const message of [managerMessages.listSimulations, managerMessages.startSimulation, managerMessages.stopSimulation]) {
+    registerHandler("api", app, message, async (req, res) => {
+        try {
+            await proxyToSimulator(req, res);
+        } catch (error) {
+            console.error("Simulator request failed:", error.message);
+            res.status(502).json({ error: "Simulator unavailable" });
+        }
+    });
+}
+
 if (process.env.PGHOST) {
     await pool.query("SELECT 1");
 }

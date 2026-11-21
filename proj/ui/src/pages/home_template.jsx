@@ -13,7 +13,7 @@ export function Home_Template({ devices, error, openDevice }) {
                         {devices.length} device{devices.length === 1 ? "" : "s"} · {sensorCount} sensors · refreshes every 2s
                     </p>
                     {devices.length === 0 && (
-                        <p>No devices yet. Run <code>python clientapp.py --username test --password test123</code>.</p>
+                        <p>No devices yet. Start one from the Simulate page, or run <code>python clientapp.py --username test --password test123</code>.</p>
                     )}
                     <div className="card-grid">
                         {devices.map((device) => (

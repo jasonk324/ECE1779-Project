@@ -7,4 +7,7 @@ export const managerMessages = {
     registerClient: createMessage("/registerclient", "POST"),
     listDevices: createMessage("/devices", "GET"),
     deviceReadings: createMessage("/devices/:deviceid/readings", "GET"),
+    listSimulations: createMessage("/simulations", "GET"),
+    startSimulation: createMessage("/simulations", "POST"),
+    stopSimulation: createMessage("/simulations/:id", "DELETE"),
 };
