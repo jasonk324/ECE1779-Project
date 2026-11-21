@@ -108,6 +108,89 @@ registerHandler("api", app, managerMessages.registerClient, async (req, res) => 
     }
 });
 
+// Every device with its sensors and each sensor's latest reading.
+async function listDevices(_req, res) {
+    const { rows } = await pool.query(
+        `SELECT d.config_device_id AS deviceid, d.name AS devicename,
+                d.update_interval_seconds AS updateintervalseconds, u.username,
+                COALESCE(json_agg(json_build_object(
+                    'sensorname', s.name, 'unit', s.data_type, 'unitname', s.unit_name,
+                    'value', latest.value, 'recorded_at', latest.recorded_at
+                ) ORDER BY s.name) FILTER (WHERE s.id IS NOT NULL), '[]') AS sensors
+         FROM devices d
+         JOIN users u ON u.id = d.user_id
+         LEFT JOIN sensor_info s ON s.device_id = d.id
+         LEFT JOIN LATERAL (
+             SELECT value, recorded_at FROM sensor_readings r
+             WHERE r.sensor_id = s.id ORDER BY recorded_at DESC LIMIT 1
+         ) latest ON true
+         GROUP BY d.id, u.username
+         ORDER BY d.config_device_id`,
+    );
+    res.json(rows);
+}
+
+// Recent readings for one device, newest first. Optional ?sensor=<name>&limit=<1-1000>.
+async function deviceReadings(req, res) {
+    const { deviceid } = req.params;
+    if (!deviceIdPattern.test(deviceid)) return res.status(400).json({ error: "Invalid device ID" });
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 1000);
+    const sensor = typeof req.query.sensor === "string" ? req.query.sensor : null;
+
+    const { rows: [device] } = await pool.query(
+        "SELECT id FROM devices WHERE config_device_id = $1", [deviceid],
+    );
+    if (!device) return res.status(404).json({ error: "Device not found" });
+
+    const { rows } = await pool.query(
+        `SELECT s.name AS sensorname, r.event_id, r.recorded_at, r.value
+         FROM sensor_readings r JOIN sensor_info s ON s.id = r.sensor_id
+         WHERE s.device_id = $1 AND ($2::text IS NULL OR s.name = $2)
+         ORDER BY r.recorded_at DESC LIMIT $3`,
+        [device.id, sensor, limit],
+    );
+    res.json(rows);
+}
+
+for (const [message, handler] of [
+    [managerMessages.listDevices, listDevices],
+    [managerMessages.deviceReadings, deviceReadings],
+]) {
+    registerHandler("api", app, message, async (req, res) => {
+        try {
+            await handler(req, res);
+        } catch (error) {
+            console.error(`${message.method} ${message.path} failed:`, error.message);
+            res.status(500).json({ error: "Request failed" });
+        }
+    });
+}
+
+// Simulated devices live in the simulator service; the API forwards these requests to it.
+const simulatorUrl = process.env.SIMULATOR_URL || "http://simulator:4000";
+
+async function proxyToSimulator(req, res) {
+    const response = await fetch(new URL(req.originalUrl.replace(/^\/api/, ""), simulatorUrl), {
+        method: req.method,
+        headers: { "Content-Type": "application/json" },
+        body: req.method === "POST" ? JSON.stringify(req.body) : undefined,
+        signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 204) return res.status(204).end();
+    res.status(response.status).json(await response.json());
+}
+
+for (const message of [managerMessages.listSimulations, managerMessages.startSimulation, managerMessages.stopSimulation]) {
+    registerHandler("api", app, message, async (req, res) => {
+        try {
+            await proxyToSimulator(req, res);
+        } catch (error) {
+            console.error("Simulator request failed:", error.message);
+            res.status(502).json({ error: "Simulator unavailable" });
+        }
+    });
+}
+
 if (process.env.PGHOST) {
     await pool.query("SELECT 1");
 }
