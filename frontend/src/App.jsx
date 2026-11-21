@@ -36,8 +36,11 @@ const App = () => {
       <Routes>
         <Route path="/" element={<MainLayout><Home /></MainLayout>} />
         <Route path="/Login" element={<MainLayout><Login /></MainLayout>} />
-        <Route path="/Admin" element={<PrivateRoute><Admin /></PrivateRoute>}/>
-        <Route path="/DeviceRobot" element={<PrivateRoute><DeviceRobot /></PrivateRoute>}/>
+        {/* <Route path="/Admin" element={<PrivateRoute><Admin /></PrivateRoute>}/>
+        <Route path="/DeviceRobot" element={<PrivateRoute><DeviceRobot /></PrivateRoute>}/> */}
+        <Route path="/Admin" element={<MainLayout><Admin /></MainLayout>} />
+        <Route path="/DeviceRobot" element={<MainLayout><DeviceRobot /></MainLayout>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   );
