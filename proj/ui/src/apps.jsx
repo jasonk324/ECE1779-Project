@@ -15,15 +15,22 @@ const pages = [
     { label: "Device", component: Device },
     { label: "All Devices", component: AllDevices },
 ];
+const devicePage = pages.findIndex((page) => page.component === Device);
 
 export default function App() {
     const [pageIndex, setPageIndex] = useState(0);
+    const [deviceId, setDeviceId] = useState(null);
     const Page = pages[pageIndex].component;
+
+    function openDevice(id) {
+        setDeviceId(id);
+        setPageIndex(devicePage);
+    }
 
     return (
         <>
             <NavBar_Template pages={pages} pageIndex={pageIndex} setPageIndex={setPageIndex} />
-            <Page />
+            <Page openDevice={openDevice} deviceId={deviceId} />
             <Footer_Template />
         </>
     );
