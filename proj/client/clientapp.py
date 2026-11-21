@@ -3,41 +3,45 @@ import json
 import random
 import re
 import sys
+import time
+import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from getpass import getpass
 from math import isfinite
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
+
+import paho.mqtt.client as paho
 
 DataTypes = ("na", "r", "2d", "i", "s", "b")
 DEFAULT_CONFIG_PATH = Path(__file__).with_name("config.json")
 
 
-def generate_unavailable() -> str:
-    return "N/A"
+def generate_unavailable() -> None:
+    return None
 
 
-def generate_real() -> str:
-    return f"{random.uniform(0, 100):.2f}"
+def generate_real() -> float:
+    return round(random.uniform(0, 100), 2)
 
 
-def generate_position() -> str:
-    x = random.randint(0, 100)
-    y = random.randint(0, 100)
-    return f"({x},{y})"
+def generate_position() -> dict:
+    return {"x": random.randint(0, 100), "y": random.randint(0, 100)}
 
 
-def generate_integer() -> str:
-    return str(random.randint(0, 100))
+def generate_integer() -> int:
+    return random.randint(0, 100)
 
 
 def generate_string() -> str:
     return random.choice(("idle", "moving", "error"))
 
 
-def generate_boolean() -> str:
-    return random.choice(("true", "false"))
+def generate_boolean() -> bool:
+    return random.choice((True, False))
 
 
 GENERATORS = {
@@ -145,24 +149,52 @@ def attemptAuthentication(
     return None
 
 
+def publishReadings(device: Device, mqtt: dict, count: int | None) -> None:
+    endpoint = urlparse(mqtt["endpoint"])
+    client = paho.Client(paho.CallbackAPIVersion.VERSION2, protocol=paho.MQTTv5)
+    client.connect(endpoint.hostname or "localhost", endpoint.port or 1883)
+    client.loop_start()
+    sent = 0
+    try:
+        while count is None or sent < count:
+            for sensor in device.sensors:
+                reading = {
+                    "sensorname": sensor.sensor_name,
+                    "event_id": str(uuid.uuid4()),
+                    "recorded_at": datetime.now(timezone.utc).isoformat(),
+                    "value": GENERATORS[sensor.sensor_data_type](),
+                }
+                client.publish(mqtt["topic"], json.dumps(reading), qos=mqtt["qos"]).wait_for_publish(5)
+                print(f"{sensor.sensor_name}: {reading['value']}")
+            sent += 1
+            time.sleep(device.update_interval_seconds)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        client.loop_stop()
+        client.disconnect()
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Register a device and generate sample readings.")
+    parser = argparse.ArgumentParser(description="Register a device and publish sample readings.")
     parser.add_argument(
         "--registration-url", default="http://localhost:8080/api/registerclient"
     )
+    parser.add_argument("--config", default=DEFAULT_CONFIG_PATH)
+    parser.add_argument("--username")
+    parser.add_argument("--password")
+    parser.add_argument("--count", type=int, help="Rounds of readings to send (default: forever)")
     args = parser.parse_args()
 
-    device = parseConfig()
-    username = input("Username: ").strip()
-    password = getpass("Password: ")
+    device = parseConfig(args.config)
+    username = args.username or input("Username: ").strip()
+    password = args.password or getpass("Password: ")
     mqtt = attemptAuthentication(device, args.registration_url, username, password)
     if not mqtt:
         return 1
     print(f"MQTT endpoint: {mqtt['endpoint']} ({mqtt['topic']})")
 
-    for sensor in device.sensors:
-        reading = GENERATORS[sensor.sensor_data_type]()
-        print(f"{sensor.sensor_name}: {reading}")
+    publishReadings(device, mqtt, args.count)
     return 0
 
 

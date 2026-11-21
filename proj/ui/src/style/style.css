@@ -41,3 +41,144 @@ body {
     height: 1rem;
     background: #263548;
 }
+
+h1 {
+    margin-top: 0;
+}
+
+.muted {
+    color: #5f6b78;
+    font-size: 0.9em;
+}
+
+.error {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.25rem;
+    background: #fde8e8;
+    color: #9b1c1c;
+}
+
+.card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1rem;
+}
+
+.card {
+    padding: 1rem;
+    border: 1px solid #d4dbe3;
+    border-radius: 0.5rem;
+}
+
+.card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.card-header h3 {
+    margin: 0 0 0.25rem;
+}
+
+.sensor-list {
+    margin: 0.75rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sensor-list li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 0.4rem 0;
+    border-top: 1px solid #eef1f4;
+}
+
+.sensor-list li .muted {
+    grid-column: 1 / -1;
+    font-size: 0.75em;
+}
+
+.table {
+    width: 100%;
+    margin-top: 1rem;
+    border-collapse: collapse;
+}
+
+.table th,
+.table td {
+    padding: 0.4rem 0.6rem;
+    border-bottom: 1px solid #eef1f4;
+    text-align: left;
+}
+
+.page button,
+.page select {
+    padding: 0.3rem 0.6rem;
+    border: 1px solid #a9b4c0;
+    border-radius: 0.25rem;
+    background: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.form {
+    display: grid;
+    gap: 1rem;
+    max-width: 48rem;
+}
+
+.form fieldset {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 0.75rem;
+    border: 1px solid #d4dbe3;
+    border-radius: 0.5rem;
+}
+
+.form label {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.9em;
+}
+
+.form input {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #a9b4c0;
+    border-radius: 0.25rem;
+    font: inherit;
+}
+
+.sensor-row {
+    display: grid;
+    grid-template-columns: 2fr 1.5fr 1.5fr auto;
+    grid-column: 1 / -1;
+    gap: 0.5rem;
+}
+
+.actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.page button.primary {
+    border-color: #263548;
+    background: #263548;
+    color: white;
+}
+
+.page button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.badge {
+    padding: 0.1rem 0.5rem;
+    border-radius: 1rem;
+    background: #eef1f4;
+    font-size: 0.85em;
+}
+
+.badge.running { background: #def7ec; color: #03543f; }
+.badge.starting { background: #fdf6b2; color: #723b13; }
+.badge.failed { background: #fde8e8; color: #9b1c1c; }

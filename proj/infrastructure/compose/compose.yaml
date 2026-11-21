@@ -29,6 +29,7 @@ services:
       ALLOWED_ORIGINS: http://localhost:8080
       MQTT_URL: mqtt://mqtt:1883
       MQTT_PUBLIC_URL: ${MQTT_PUBLIC_URL:-mqtt://localhost:1883}
+      SIMULATOR_URL: http://simulator:4000
       PGHOST: db
       PGDATABASE: ece1779
       PGUSER: ece1779
@@ -59,6 +60,18 @@ services:
       mqtt:
         condition: service_started
       db:
+        condition: service_healthy
+
+  simulator:
+    build:
+      context: ../..
+      dockerfile: services/Dockerfile
+    command: ["node", "src/simulator/simulator.js"]
+    environment:
+      API_URL: http://api:3000
+      MQTT_URL: mqtt://mqtt:1883
+    depends_on:
+      api:
         condition: service_healthy
 
   ui:

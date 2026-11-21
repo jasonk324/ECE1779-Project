@@ -36,4 +36,9 @@ CREATE TABLE IF NOT EXISTS sensor_readings (
 CREATE INDEX IF NOT EXISTS sensor_readings_sensor_time_idx
     ON sensor_readings (sensor_id, recorded_at DESC);
 
+-- Hardcoded test user for local development (username: test, password: test123).
+INSERT INTO users (username, password_hash)
+VALUES ('test', '$2b$10$dPtzNVrW.DxoZj2kPDcrfu2rUuZcntB2ajybsTjnRQKml6MiAprX2')
+ON CONFLICT (username) DO NOTHING;
+
 COMMIT;

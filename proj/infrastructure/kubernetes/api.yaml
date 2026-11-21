@@ -17,6 +17,8 @@ spec:
           env:
             - name: MQTT_URL
               value: mqtt://mqtt:1883
+            - name: SIMULATOR_URL
+              value: http://simulator:4000
           envFrom:
             - secretRef:
                 name: postgres-connection
