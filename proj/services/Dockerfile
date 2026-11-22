@@ -5,6 +5,6 @@ COPY services/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 
 COPY services/src ./src
-COPY common /app/common
+COPY services/common ./common
 EXPOSE 3000
-CMD ["node", "src/manager/manager.js"]
+CMD ["node", "src/servers/manager.js"]

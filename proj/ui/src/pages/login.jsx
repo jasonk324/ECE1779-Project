@@ -1,8 +1,11 @@
-import {LoginTemplate_Template} from "./login_template"
+import React from 'react'
 
-function Login()
-{
-    return <LoginTemplate_Template />;
+const Login = () => {
+  return (
+    <div>
+      
+    </div>
+  )
 }
 
-export {Login}
+export default Login

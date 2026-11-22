@@ -1,6 +1,15 @@
-# Local dependency installs and build output
+# Node dependencies and build output
 node_modules/
 dist/
+
+# Python virtual environments
+env/
+.venv/
+venv/
+
+# Python generated files
+__pycache__/
+*.py[cod]
 
 # Local environment files
 .env

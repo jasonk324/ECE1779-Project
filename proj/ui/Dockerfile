@@ -4,7 +4,6 @@ COPY ui/package.json ./
 RUN npm install --no-audit --no-fund
 COPY ui/index.html ui/vite.config.js ./
 COPY ui/src ./src
-COPY common /app/common
 RUN npm run build
 
 FROM nginx:stable-alpine

@@ -14,7 +14,7 @@ spec:
       containers:
         - name: ingester
           image: registry.example.com/ece1779-api:1.0
-          args: ["src/ingester/ingester.js"]
+          args: ["src/workers/ingester.js"]
           command: ["node"]
           env:
             - name: MQTT_URL
