@@ -80,6 +80,8 @@ export function DataProvider({ children }) {
   const [selectedSensor, setSelectedSensor] = useState("");
   const [deviceReadings, setDeviceReadings] = useState(null);
   const [deviceReadingsError, setDeviceReadingsError] = useState(null);
+  const [deviceMovements, setDeviceMovements] = useState(null);
+  const [deviceMovementsError, setDeviceMovementsError] = useState(null);
 
   // Load only the simulation sessions owned by the authenticated user.
   useEffect(() => {
@@ -101,6 +103,8 @@ export function DataProvider({ children }) {
     setSelectedSensor("");
     setDeviceReadings(null);
     setDeviceReadingsError(null);
+    setDeviceMovements(null);
+    setDeviceMovementsError(null);
 
     if (authLoading) return () => { cancelled = true; };
 
@@ -160,6 +164,10 @@ export function DataProvider({ children }) {
     setError(null);
     setMovementError(null);
     setMovingDevices({});
+    setDeviceReadings(null);
+    setDeviceReadingsError(null);
+    setDeviceMovements(null);
+    setDeviceMovementsError(null);
     setSelectedSession({ id: session.id, userId });
   }, [sessions, userId]);
 
@@ -217,6 +225,27 @@ export function DataProvider({ children }) {
           const message = JSON.parse(event.data);
 
           if (Number(message.sessionid) !== Number(sessionId)) return;
+
+          if (message.type === "sensor_reading") {
+            setDevices((current) =>
+              current.map((device) =>
+                device.deviceid === message.deviceid
+                  ? {
+                      ...device,
+                      sensors: (device.sensors || []).map((sensor) =>
+                        sensor.sensorname === message.sensorname
+                          ? {
+                              ...sensor,
+                              value: message.value,
+                              recorded_at: message.recorded_at,
+                            }
+                          : sensor
+                      ),
+                    }
+                  : device
+              )
+            );
+          }
 
           if (message.type === "device_registered") {
             setDevices((current) => {
@@ -503,7 +532,7 @@ export function DataProvider({ children }) {
     }
 
     async function loadReadings() {
-      const params = new URLSearchParams({ sessionid: String(sessionId), limit: "50" });
+      const params = new URLSearchParams({ sessionid: String(sessionId), limit: "500" });
       if (selectedSensor) params.set("sensor", selectedSensor);
       try {
         const response = await fetch(
@@ -530,6 +559,43 @@ export function DataProvider({ children }) {
       clearInterval(timer);
     };
   }, [loggedIn, sessionId, activeDeviceId, selectedSensor]);
+
+  // Load movement history for the currently selected device.
+  useEffect(() => {
+    let cancelled = false;
+    if (!loggedIn || !sessionId || !activeDeviceId) {
+      setDeviceMovements(null);
+      setDeviceMovementsError(null);
+      return undefined;
+    }
+
+    async function loadMovements() {
+      const params = new URLSearchParams({ sessionid: String(sessionId), limit: "100" });
+      try {
+        const response = await fetch(
+          `/api/devices/${encodeURIComponent(activeDeviceId)}/movements?${params}`,
+          { credentials: "include" }
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+        if (!cancelled) {
+          setDeviceMovements(Array.isArray(data) ? data : []);
+          setDeviceMovementsError(null);
+        }
+      } catch (err) {
+        if (!cancelled) setDeviceMovementsError(err.message);
+      }
+    }
+
+    setDeviceMovements(null);
+    setDeviceMovementsError(null);
+    loadMovements();
+    const timer = setInterval(loadMovements, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [loggedIn, sessionId, activeDeviceId]);
 
   const gridSize = useMemo(() => {
     const maxX = devices.reduce((max, device) => Math.max(max, Number(device.positionx) || 0), MIN_GRID_SIZE - 1);
@@ -574,6 +640,8 @@ export function DataProvider({ children }) {
     setSelectedSensor,
     deviceReadings,
     deviceReadingsError,
+    deviceMovements,
+    deviceMovementsError,
   };
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

@@ -7,8 +7,7 @@ export function DeviceList() {
 
   return (
     <section>
-      <h2>Running simulations</h2>
-
+      
       {simulationsError && <p className="error">Can't reach the simulator: {simulationsError}</p>}
       {simulations === null && !simulationsError && <p className="muted">Loading simulations…</p>}
       {simulations?.length === 0 && <p className="muted">None yet.</p>}
@@ -55,21 +54,6 @@ export function DeviceList() {
                   <td>{simulation.targetRate} msg/s</td>
                   <td>{simulation.sent.toLocaleString()}</td>
                   <td>{simulation.failed.toLocaleString()}</td>
-                  <td className="actions">
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/Device/${encodeURIComponent(
-                        simulation.copies > 1
-                          ? `${simulation.config.deviceid}-1`
-                          : simulation.config.deviceid
-                      )}`)}
-                    >
-                      View
-                    </button>
-                    <button type="button" onClick={() => stopSimulation(simulation.id)}>
-                      Stop
-                    </button>
-                  </td>
                 </tr>
               ))}
             </tbody>

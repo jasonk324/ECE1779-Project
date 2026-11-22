@@ -17,7 +17,7 @@ export function DeviceGrid() {
   } = useData();
 
   function openDevice(deviceId) {
-    navigate(`/Device/${encodeURIComponent(deviceId)}`);
+    navigate(`/device/${encodeURIComponent(deviceId)}`);
   }
 
   return (
