@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import express from "express";
 import mqtt from "mqtt";
+import { createProcessSampler, startStatsPublisher } from "./metrics/stats.js";
 
 const app = express();
 const port = Number(process.env.PORT || 4000);
@@ -31,6 +32,8 @@ const generators = {
 };
 
 const simulations = new Map();
+// Lifetime counters (survive simulations being stopped) for the System dashboard.
+const totals = { sent: 0, failed: 0 };
 const deviceIdPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 
 function parseRequest(body = {}) {
@@ -185,9 +188,11 @@ function runDevice(simulation, deviceId, details) {
     client.publish(details.topic, JSON.stringify({ readings }), { qos: details.qos ?? 1 }, (error) => {
       if (error) {
         simulation.failed += readings.length;
+        totals.failed += readings.length;
         simulation.lastError = `${deviceId}: ${error.message}`;
       } else {
         simulation.sent += readings.length;
+        totals.sent += readings.length;
       }
     });
   };
@@ -315,12 +320,35 @@ app.delete("/simulations/:id", requireManager, (req, res) => {
   res.status(204).end();
 });
 
+const sampleProcess = createProcessSampler();
+let previousTotals = { ...totals, at: Date.now() };
+const statsPublisher = startStatsPublisher({
+  mqttUrl,
+  role: "simulator",
+  collect() {
+    const now = Date.now();
+    const seconds = Math.max((now - previousTotals.at) / 1000, 0.001);
+    const running = [...simulations.values()].filter((simulation) => !simulation.stopped);
+    const snapshot = {
+      activeSimulations: running.length,
+      devices: running.reduce((total, simulation) => total + simulation.registered, 0),
+      targetReadingsPerSec: Math.round(running.reduce((total, simulation) =>
+        total + simulation.registered * simulation.config.sensors.length / simulation.config.updateintervalseconds, 0)),
+      sentPerSec: Math.round((totals.sent - previousTotals.sent) / seconds),
+      failedPerSec: Math.round((totals.failed - previousTotals.failed) / seconds),
+      ...sampleProcess(),
+    };
+    previousTotals = { ...totals, at: now };
+    return snapshot;
+  },
+});
+
 const server = app.listen(port, () => console.log(`Simulator listening on port ${port}`));
 
 function shutdown(signal) {
   console.log(`${signal} received; shutting down simulator`);
   simulations.forEach(stopSimulation);
-  server.close(() => process.exit(0));
+  statsPublisher.stop().finally(() => server.close(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10000).unref();
 }
 

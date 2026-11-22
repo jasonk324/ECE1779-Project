@@ -6,6 +6,7 @@ import { Register } from "./pages/Register";
 import { Device } from "./pages/Device";
 import { Devices } from "./pages/Devices";
 import { CreateDevice } from "./pages/CreateDevice";
+import { System } from "./pages/System";
 
 import Navbar from "./components/Navbar";
 
@@ -49,6 +50,7 @@ export default function App() {
           <Route path="/device/:deviceId" element={<PrivateRoute><Device /></PrivateRoute>} />
           <Route path="/devices" element={<PrivateRoute><Devices /></PrivateRoute>} />
           <Route path="/create_device" element={<PrivateRoute><CreateDevice /></PrivateRoute>} />
+          <Route path="/system" element={<PrivateRoute><System /></PrivateRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>

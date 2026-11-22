@@ -45,6 +45,11 @@ const Navbar = () => {
         >
           Simulate
         </NavLink>
+        <NavLink to="/system" className={({ isActive }) => `rounded border px-4 py-2 font-semibold transition-colors ${isActive
+          ? "border-blue-600 bg-blue-500 text-white" : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"}`}
+        >
+          System
+        </NavLink>
 
         <div className="mx-2 hidden h-8 border-l border-slate-900 sm:block" />
 
