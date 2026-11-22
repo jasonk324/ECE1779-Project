@@ -8,27 +8,17 @@ import { Devices } from "./pages/Devices";
 import { CreateDevice } from "./pages/CreateDevice";
 
 import Navbar from "./components/Navbar";
-import { useAuth } from "./context/AuthContext";
 
-function MainLayout({ children }) {
-  return (
-    <>
-      <Navbar />
-      <main className="flex-1">{children}</main>
-    </>
-  );
-}
+import { useAuth } from "./context/AuthContext";
 
 function PrivateRoute({ children }) {
   const { loggedIn, authLoading } = useAuth();
   const location = useLocation();
 
   if (authLoading) return <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">Checking your session...</div>;
-  if (!loggedIn) {
-    return <Navigate to="/login" replace state={{ from: location }} />;
-  }
+  if (!loggedIn) return <Navigate to="/login" replace state={{ from: location }} />;
 
-  return <MainLayout>{children}</MainLayout>;
+  return (<><Navbar /><main className="flex-1">{children}</main></>);
 }
 
 function GuestRoute({ children }) {
@@ -37,7 +27,7 @@ function GuestRoute({ children }) {
   if (authLoading) return <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">Checking your session...</div>;
   if (loggedIn) return <Navigate to="/home" replace />;
 
-  return <div className="flex-1" item-center>{children}</div>;
+  return <div className="flex-1 item-center">{children}</div>;
 }
 
 function RootRedirect() {

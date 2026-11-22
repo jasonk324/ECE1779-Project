@@ -34,7 +34,7 @@ export function Device({ deviceId }) {
 
   return (
     <>
-      <div className="mx-auto w-full max-w-7xl px-6 pt-5">
+      <div className="mx-auto max-w-[1600px] w-full max-w-7xl px-6 pt-5">
         <button
           type="button"
           onClick={() => navigate("/AllDevices")}

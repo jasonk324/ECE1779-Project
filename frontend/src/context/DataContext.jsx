@@ -215,12 +215,38 @@ export function DataProvider({ children }) {
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
+
           if (Number(message.sessionid) !== Number(sessionId)) return;
+
+          if (message.type === "device_registered") {
+            setDevices((current) => {
+              const existing = current.some(
+                (device) => device.deviceid === message.device.deviceid
+              );
+
+              if (existing) {
+                return current.map((device) =>
+                  device.deviceid === message.device.deviceid
+                    ? { ...device, ...message.device }
+                    : device
+                );
+              }
+
+              return [...current, {
+                ...message.device,
+                username: currentUser?.username ?? "",
+              }].sort((a, b) => a.deviceid.localeCompare(b.deviceid));
+            });
+          }
 
           if (message.type === "device_moved") {
             setDevices((current) => current.map((device) =>
               device.deviceid === message.deviceid
-                ? { ...device, positionx: message.positionx, positiony: message.positiony }
+                ? {
+                    ...device,
+                    positionx: message.positionx,
+                    positiony: message.positiony,
+                  }
                 : device
             ));
           }

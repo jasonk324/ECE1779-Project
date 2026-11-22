@@ -95,8 +95,8 @@ export function DeviceGrid() {
             </p>
             <button
               type="button"
-              onClick={() => navigate("/Simulate")}
-              className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              onClick={() => navigate("/create_device")}
+              className="mt-3 cursor-pointer rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
             >
               Create a device
             </button>

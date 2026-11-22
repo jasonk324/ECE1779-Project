@@ -21,7 +21,7 @@ export function Devices() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl p-6">
+    <main className="max-w-[1600px] mx-auto w-full max-w-7xl p-6">
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-slate-900">
           All Devices
@@ -122,11 +122,7 @@ export function Devices() {
           <p className="mt-2 text-sm text-slate-500">
             Create a device from the Simulate page to see it here.
           </p>
-          <button
-            type="button"
-            onClick={() => navigate("/Simulate")}
-            className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-          >
+          <button type="button" onClick={() => navigate("/create_device")} className="mt-4 rounded-lg bg-blue-600 cursor-pointer px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
             Create a Device
           </button>
         </div>
