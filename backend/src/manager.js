@@ -9,6 +9,8 @@ import { createSessionsRouter } from "./routes/sessions.js";
 import { createDevicesRouter } from "./routes/devices.js";
 import { createInternalRouter } from "./routes/internal.js";
 import { createSimulationsRouter } from "./routes/simulations.js";
+import { createLiveEvents } from "./mqtt/liveEvents.js";
+import { createSystemMonitor } from "./metrics/systemMonitor.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -47,6 +49,14 @@ app.use((req, res, next) => {
   next();
 });
 
+// Live System dashboard: aggregates stats from every service and measures this API.
+const systemMonitor = createSystemMonitor({
+  pool,
+  mqttUrl: process.env.MQTT_URL,
+  getWebSocketClients: () => sockets.clients.size,
+});
+app.use(systemMonitor.middleware);
+
 // Lightweight endpoint retained for compatibility with existing local checks.
 app.get("/api/click", (_req, res) => res.json({ message: "Hello from the API" }));
 
@@ -69,6 +79,14 @@ function broadcastToUser(userId, message) {
   }
 }
 
+// Telemetry is stored by the ingesters; they publish live events over MQTT for WebSocket push.
+const liveEvents = createLiveEvents({ mqttUrl: process.env.MQTT_URL, broadcastToUser });
+sockets.on("connection", (webSocket) => {
+  liveEvents.addUser(webSocket.userId);
+  webSocket.once("close", () => liveEvents.removeUser(webSocket.userId));
+});
+
+app.get("/api/system", requireAuth, (_req, res) => res.json(systemMonitor.snapshot()));
 app.use("/api/auth", createAuthRouter({ pool, requireAuth }));
 app.use("/api/sessions", createSessionsRouter({ pool, requireAuth }));
 app.use("/api/devices", createDevicesRouter({ pool, requireAuth, broadcastToUser }));
@@ -140,6 +158,8 @@ async function shutdown(signal) {
   console.log(`${signal} received; shutting down manager`);
   for (const socket of sockets.clients) socket.close(1001, "Server shutting down");
   server.close(async () => {
+    await liveEvents.close();
+    await systemMonitor.close();
     await pool.end();
     process.exit(0);
   });

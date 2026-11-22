@@ -21,7 +21,7 @@ export function Devices() {
   }
 
   return (
-    <main className="max-w-[1600px] mx-auto w-full max-w-7xl p-6">
+    <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
       <div className="mb-6">
 
         <h1 className="text-2xl font-bold text-slate-900">All Devices</h1>

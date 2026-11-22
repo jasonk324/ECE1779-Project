@@ -24,6 +24,8 @@ spec:
               value: "4000"
             - name: API_URL
               value: http://api:3000
+            - name: MQTT_URL
+              value: mqtt://mqtt:1883
             - name: SIMULATOR_SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:

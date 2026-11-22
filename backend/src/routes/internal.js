@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { initializeDevice } from "../mqtt/mqtt.js";
 import { registerDevice } from "../services/deviceService.js";
 import { storeDeviceReadings } from "../services/telemetryService.js";
 import { requireSimulatorService } from "../middleware/auth.js";
@@ -22,10 +23,18 @@ export function createInternalRouter({ pool, broadcastToUser }) {
       device: body.device,
     });
 
-    res.status(200).json({ deviceid: body.deviceid, sessionid: body.sessionid });
+    let mqtt;
+    try {
+      mqtt = await initializeDevice(body.sessionid, body.deviceid);
+    } catch (error) {
+      console.error("MQTT initialization failed:", error.message);
+      return res.status(503).json({ error: "Telemetry unavailable. Retry registration." });
+    }
+
+    res.status(200).json({ deviceid: body.deviceid, sessionid: body.sessionid, mqtt });
   });
 
-  // Simulator telemetry is sent in one HTTP request per device update interval.
+  // HTTP fallback for telemetry. The simulator now publishes over MQTT to the ingesters instead.
   router.post("/internal/devices/:deviceid/readings", requireSimulatorService, async (req, res) => {
     const sessionId = Number(req.body.sessionid);
     if (!Number.isSafeInteger(sessionId) || sessionId <= 0) {

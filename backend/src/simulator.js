@@ -1,7 +1,10 @@
-// Independent simulation service: it represents hypothetical devices and sends
-// their readings to manager.js over HTTP. It does not connect to PostgreSQL.
+// Independent simulation service: it represents hypothetical devices. Each device registers
+// through manager.js over HTTP, then publishes its readings over its own MQTT connection to the
+// broker, where the ingesters pick them up. It does not connect to PostgreSQL.
 import { randomUUID } from "node:crypto";
 import express from "express";
+import mqtt from "mqtt";
+import { createProcessSampler, startStatsPublisher } from "./metrics/stats.js";
 
 const app = express();
 const port = Number(process.env.PORT || 4000);
@@ -10,6 +13,10 @@ const simulatorServiceToken = process.env.SIMULATOR_SERVICE_TOKEN ||
   "local-simulator-service-token";
 const maxCopies = Number(process.env.MAX_COPIES || 2000);
 const registrationConcurrency = Number(process.env.REGISTRATION_CONCURRENCY || 10);
+// Simulated devices run inside the cluster, so they use the internal broker address rather than
+// the public endpoint the manager hands to external devices.
+const mqttUrl = process.env.MQTT_URL;
+if (!mqttUrl) throw new Error("MQTT_URL is not configured");
 const sensorTypes = new Set(["na", "r", "2d", "i", "s", "b"]);
 
 app.use(express.json({ limit: "64kb" }));
@@ -25,6 +32,8 @@ const generators = {
 };
 
 const simulations = new Map();
+// Lifetime counters (survive simulations being stopped) for the System dashboard.
+const totals = { sent: 0, failed: 0 };
 const deviceIdPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 
 function parseRequest(body = {}) {
@@ -154,43 +163,48 @@ async function registerDevice(simulation, deviceId, index) {
   });
 }
 
-async function sendReadings(simulation, deviceId) {
-  const readings = simulation.config.sensors.map((sensor) => ({
-    sensorname: sensor.sensorname,
-    event_id: randomUUID(),
-    recorded_at: new Date().toISOString(),
-    value: generators[sensor.unit](),
-  }));
-
-  await managerRequest(`/api/internal/devices/${encodeURIComponent(deviceId)}/readings`, {
-    method: "POST",
-    body: JSON.stringify({ sessionid: simulation.sessionId, readings }),
-    signal: AbortSignal.timeout(10000),
+function runDevice(simulation, deviceId, details) {
+  const client = mqtt.connect(mqttUrl, {
+    protocolVersion: 5,
+    clientId: `sim-${deviceId}-${randomUUID().slice(0, 8)}`,
   });
-  simulation.sent += readings.length;
-}
-
-function runDevice(simulation, deviceId) {
-  const device = { timers: [] };
+  const device = { client, timers: [] };
   simulation.devices.push(device);
   const intervalMs = simulation.config.updateintervalseconds * 1000;
+  client.on("error", (error) => {
+    simulation.lastError = `${deviceId}: ${error.message}`;
+  });
 
-  const publishAndSchedule = async () => {
+  // One message per device per interval carrying a reading for every sensor.
+  const publishReadings = () => {
     if (simulation.stopped) return;
-    try {
-      await sendReadings(simulation, deviceId);
-    } catch (error) {
-      simulation.failed += simulation.config.sensors.length;
-      simulation.lastError = `${deviceId}: ${error.message}`;
-    }
-
-    if (!simulation.stopped) {
-      device.timers.push(setTimeout(publishAndSchedule, intervalMs));
-    }
+    const readings = simulation.config.sensors.map((sensor) => ({
+      sensorname: sensor.sensorname,
+      event_id: randomUUID(),
+      recorded_at: new Date().toISOString(),
+      value: generators[sensor.unit](),
+    }));
+    // The callback fires once the broker acknowledges the message (QoS 1).
+    client.publish(details.topic, JSON.stringify({ readings }), { qos: details.qos ?? 1 }, (error) => {
+      if (error) {
+        simulation.failed += readings.length;
+        totals.failed += readings.length;
+        simulation.lastError = `${deviceId}: ${error.message}`;
+      } else {
+        simulation.sent += readings.length;
+        totals.sent += readings.length;
+      }
+    });
   };
 
-  // Stagger first readings to avoid a burst when many devices start together.
-  device.timers.push(setTimeout(publishAndSchedule, Math.random() * intervalMs));
+  client.once("connect", () => {
+    if (simulation.stopped) return;
+    // Stagger first readings to avoid a burst when many devices start together.
+    device.timers.push(setTimeout(() => {
+      publishReadings();
+      device.timers.push(setInterval(publishReadings, intervalMs));
+    }, Math.random() * intervalMs));
+  });
 }
 
 async function startSimulation(simulation) {
@@ -201,9 +215,10 @@ async function startSimulation(simulation) {
       const index = next++;
       const deviceId = simulation.deviceIds[index];
       try {
-        await registerDevice(simulation, deviceId, index);
+        const registration = await registerDevice(simulation, deviceId, index);
         if (simulation.stopped) return;
-        runDevice(simulation, deviceId);
+        if (!registration.mqtt?.topic) throw new Error("Registration did not return MQTT details");
+        runDevice(simulation, deviceId, registration.mqtt);
         simulation.registered += 1;
       } catch (error) {
         simulation.failedRegistrations += 1;
@@ -220,6 +235,7 @@ function stopSimulation(simulation) {
   simulation.stopped = true;
   for (const device of simulation.devices) {
     device.timers.forEach(clearTimeout);
+    device.client.end();
   }
   simulation.devices = [];
 }
@@ -304,12 +320,35 @@ app.delete("/simulations/:id", requireManager, (req, res) => {
   res.status(204).end();
 });
 
+const sampleProcess = createProcessSampler();
+let previousTotals = { ...totals, at: Date.now() };
+const statsPublisher = startStatsPublisher({
+  mqttUrl,
+  role: "simulator",
+  collect() {
+    const now = Date.now();
+    const seconds = Math.max((now - previousTotals.at) / 1000, 0.001);
+    const running = [...simulations.values()].filter((simulation) => !simulation.stopped);
+    const snapshot = {
+      activeSimulations: running.length,
+      devices: running.reduce((total, simulation) => total + simulation.registered, 0),
+      targetReadingsPerSec: Math.round(running.reduce((total, simulation) =>
+        total + simulation.registered * simulation.config.sensors.length / simulation.config.updateintervalseconds, 0)),
+      sentPerSec: Math.round((totals.sent - previousTotals.sent) / seconds),
+      failedPerSec: Math.round((totals.failed - previousTotals.failed) / seconds),
+      ...sampleProcess(),
+    };
+    previousTotals = { ...totals, at: now };
+    return snapshot;
+  },
+});
+
 const server = app.listen(port, () => console.log(`Simulator listening on port ${port}`));
 
 function shutdown(signal) {
   console.log(`${signal} received; shutting down simulator`);
   simulations.forEach(stopSimulation);
-  server.close(() => process.exit(0));
+  statsPublisher.stop().finally(() => server.close(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10000).unref();
 }
 

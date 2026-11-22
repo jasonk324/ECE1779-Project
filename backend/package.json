@@ -5,12 +5,14 @@
   "scripts": {
     "start": "node src/manager.js",
     "start:simulator": "node src/simulator.js",
-    "check": "node --check src/manager.js && node --check src/simulator.js"
+    "start:ingester": "node src/ingester.js",
+    "check": "node --check src/manager.js && node --check src/simulator.js && node --check src/ingester.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
     "cors": "^2.8.5",
     "express": "^5.1.0",
+    "mqtt": "^5.14.0",
     "pg": "^8.16.0",
     "ws": "^8.18.0"
   }

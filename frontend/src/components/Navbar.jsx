@@ -18,7 +18,8 @@ const Navbar = () => {
   };
 
   return (
-    <nav className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
+    <nav className="border-b border-slate-200 bg-white">
+      <div className="mx-auto flex w-full max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-6">
 
       <div className="flex items-center gap-3">
         <img src={UofT} alt="University of Toronto" className="h-10 w-10 object-contain"/>
@@ -45,6 +46,11 @@ const Navbar = () => {
         >
           Simulate
         </NavLink>
+        <NavLink to="/system" className={({ isActive }) => `rounded border px-4 py-2 font-semibold transition-colors ${isActive
+          ? "border-blue-600 bg-blue-500 text-white" : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"}`}
+        >
+          System
+        </NavLink>
 
         <div className="mx-2 hidden h-8 border-l border-slate-900 sm:block" />
 
@@ -53,6 +59,7 @@ const Navbar = () => {
           Log Out
         </button>
         
+      </div>
       </div>
     </nav>
   );
