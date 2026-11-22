@@ -1,137 +1,465 @@
 # Backend
 
-## Overview
+## 1. Overview
 
-The backend is split into two Node.js services that have different responsibilities:
+The backend is built using **Node.js, Express.js, and PostgreSQL**. It is divided into two separate services:
 
-1. **Manager API (`manager.js`)** — the main application server. It handles user-facing HTTP requests, authentication, database access, and WebSocket connections.
-2. **Simulator (`simulator.js`)** — generates simulated devices and sensor readings. It does not connect directly to PostgreSQL; it sends registration and telemetry requests to the manager over internal HTTP endpoints.
+1. **Manager (`manager.js`)** – The main backend API. It handles authentication, user sessions, device registration, device movement, database interactions, and WebSocket communication.
+2. **Simulator (`simulator.js`)** – Generates simulated devices and sensor readings. It communicates with the Manager through internal HTTP requests.
 
-PostgreSQL is the persistent database used by the manager.
+PostgreSQL is the persistent database used to store user accounts, sessions, devices, sensor information, sensor readings, and device movement history.
 
-## Folder structure
+The Manager is the central point of communication between the frontend, simulator, and database.
+
+## 2. Backend Structure
 
 ```text
 backend/
+├── db/
+│   └── init.sql
+│
 ├── src/
 │   ├── db/
-│   │   └── pool.js                 # PostgreSQL connection pool
+│   │   └── pool.js
+│   │
 │   ├── middleware/
-│   │   └── auth.js                 # User and simulator-service authentication
+│   │   └── auth.js
+│   │
 │   ├── routes/
-│   │   ├── auth.js                 # Registration, login, logout and user session routes
-│   │   ├── sessions.js             # Simulation session endpoints
-│   │   ├── devices.js              # Device and device-reading endpoints
-│   │   ├── simulations.js          # Authenticated proxy to the simulator service
-│   │   └── internal.js             # Internal simulator registration/telemetry endpoints
+│   │   ├── auth.js
+│   │   ├── sessions.js
+│   │   ├── devices.js
+│   │   ├── simulations.js
+│   │   └── internal.js
+│   │
 │   ├── services/
-│   │   ├── deviceService.js        # Device registration and device operations
-│   │   ├── sessionService.js       # Session lookup and ownership checks
-│   │   ├── telemetryService.js     # Reading validation and database storage
-│   │   └── validation.js           # Shared request validation
-│   ├── manager.js                  # Main Express API and WebSocket server
-│   └── simulator.js                # Independent simulation process
-├── db/
-│   └── init.sql                    # PostgreSQL schema/initialization
+│   │   ├── deviceService.js
+│   │   ├── sessionService.js
+│   │   ├── telemetryService.js
+│   │   └── validation.js
+│   │
+│   ├── manager.js
+│   └── simulator.js
+│
 ├── Dockerfile
 └── package.json
 ```
 
-## Why the backend is split this way
+### Main Application Files
 
-### Manager API
-
-`manager.js` creates the Express application, connects the route modules, configures request handling, and hosts the WebSocket server.
-
-The route files define the HTTP endpoints. They delegate database/business operations to the service files so the route handlers do not need to contain all SQL and validation logic.
-
-The manager also authenticates WebSocket connections using the same session cookie used by the REST API. Connected sockets are associated with a user so updates can be sent to that user's connected clients.
+| File | Responsibility |
+|---|---|
+| `manager.js` | Starts the main Express API, registers routes, manages WebSocket connections, and coordinates backend operations. |
+| `simulator.js` | Generates simulated devices and periodically produces sensor readings. |
+| `db/pool.js` | Creates and manages the PostgreSQL connection pool. |
+| `middleware/auth.js` | Handles authentication cookies, session validation, token hashing, and simulator service authentication. |
 
 ### Routes
 
-- `auth.js` handles account registration, login, logout, and authentication-related requests.
-- `sessions.js` handles the user's simulation sessions.
-- `devices.js` handles device queries, position updates, and reading queries.
-- `simulations.js` receives authenticated simulation requests from the frontend, verifies session ownership, and forwards them to the simulator service.
-- `internal.js` exposes manager endpoints used by the simulator to register devices and submit readings. These routes require the simulator service token rather than a browser login.
+The routes directory separates the API endpoints according to their responsibilities.
+
+| File | Responsibility |
+|---|---|
+| `auth.js` | User registration, login, logout, and authentication checks. |
+| `sessions.js` | Retrieves sessions belonging to the authenticated user. |
+| `devices.js` | Device registration, device information, sensor readings, movement, and movement history. |
+| `simulations.js` | Forwards simulation requests from the frontend to the Simulator service. |
+| `internal.js` | Handles internal requests from the Simulator, including device registration and sensor data ingestion. |
 
 ### Services
 
-The service files contain operations shared by route handlers:
+The services directory contains reusable backend operations that are called by the route handlers.
 
-- `deviceService.js` contains device registration and related device operations.
-- `sessionService.js` resolves sessions and checks that they belong to the authenticated user.
-- `telemetryService.js` validates and stores sensor readings.
-- `validation.js` contains shared input validation helpers.
+| File | Responsibility |
+|---|---|
+| `deviceService.js` | Validates and registers devices in PostgreSQL, including their sensor configurations. |
+| `sessionService.js` | Resolves and verifies that a session belongs to a particular user. |
+| `telemetryService.js` | Validates incoming sensor readings and stores them in PostgreSQL. |
+| `validation.js` | Contains validation rules for device IDs, session IDs, sensor types, and telemetry data. |
 
-### Simulator service
+### Database
 
-`simulator.js` validates a simulation configuration, creates the requested number of simulated device IDs, registers devices with the manager, and schedules sensor-reading generation.
+`db/init.sql` defines the PostgreSQL database schema.
 
-The simulator sends requests to the manager using the internal service token. The manager is responsible for database writes, so the simulator does not need PostgreSQL credentials.
+The database currently contains the following tables:
 
-Active simulation objects and their timers are held in the simulator process's memory. Registered device information and telemetry are persisted by the manager in PostgreSQL.
+- `users` – User account information and password hashes.
+- `auth_sessions` – Authentication sessions and token expiration.
+- `sessions` – Simulation sessions associated with individual users.
+- `devices` – Registered devices and their configurations.
+- `sensor_info` – Sensor definitions associated with devices.
+- `sensor_readings` – Historical sensor readings and timestamps.
+- `movement_history` – Historical device movement information.
 
-### Database connection
+The database schema is automatically initialized when the PostgreSQL container is created for the first time.
 
-`db/pool.js` creates the PostgreSQL connection pool used by the manager. The initial schema is in `backend/db/init.sql` and is mounted into the PostgreSQL container by Docker Compose when the database volume is first initialized.
+---
 
-## Run with Docker Compose
+## 3. API Endpoints
 
-The recommended way to start the backend and its database locally is through the root Compose file. Run this command from the repository root:
+The main API is exposed through the Manager service on port `3000`.
+
+The endpoints are organized into the following groups.
+
+### 3.1 Authentication
+
+Base path: `/api/auth`
+
+Authentication uses an HTTP-only cookie named `sid`. The cookie is issued when a user logs in and is used to authenticate subsequent requests.
+
+| Method | Endpoint | Authentication | Description |
+|---|---|---|---|
+| POST | `/api/auth/register` | Not required | Creates a new user account and automatically creates a Default Session. |
+| POST | `/api/auth/login` | Not required | Authenticates a user and creates an authentication session. |
+| POST | `/api/auth/logout` | Not required | Invalidates the current authentication session and clears the authentication cookie. |
+| GET | `/api/auth/me` | Required | Checks whether the current user is authenticated and returns their account information. |
+
+**Registration request:**
+
+```json
+{
+  "username": "example",
+  "password": "password123"
+}
+```
+
+**Login request:**
+
+```json
+{
+  "username": "example",
+  "password": "password123"
+}
+```
+
+Passwords are hashed using bcrypt before being stored in PostgreSQL. Authentication tokens are stored as hashes in the `auth_sessions` table.
+
+### 3.2 Sessions
+
+Base path: `/api/sessions`
+
+| Method | Endpoint | Authentication | Description |
+|---|---|---|---|
+| GET | `/api/sessions` | Required | Retrieves all simulation sessions belonging to the authenticated user. |
+
+The response includes the session ID, name, status, creation timestamp, start time, and end time.
+
+The session ID is used by the device and simulation endpoints to associate devices and their collected data with a particular session.
+
+### 3.3 Devices
+
+Base path: `/api/devices`
+
+| Method | Endpoint | Authentication | Description |
+|---|---|---|---|
+| POST | `/api/devices/register` | Required | Registers a device and its sensor configuration. |
+| GET | `/api/devices?sessionid={id}` | Required | Retrieves all devices belonging to a particular session, including their latest sensor readings. |
+| POST | `/api/devices/:deviceid/readings` | Required | Receives sensor readings from an authenticated external device client. |
+| GET | `/api/devices/:deviceid/readings` | Required | Retrieves historical sensor readings for a particular device. |
+| PATCH | `/api/devices/:deviceid/position?sessionid={id}` | Required | Updates the position of a mobile device and records its movement history. |
+| GET | `/api/devices/:deviceid/movements` | Required | Retrieves the movement history of a particular device. |
+
+**Device registration request:**
+
+```json
+{
+  "sessionid": 1,
+  "deviceid": "robot_01",
+  "devicename": "Robot 1",
+  "ismobile": true,
+  "positionx": 2,
+  "positiony": 3,
+  "updateintervalseconds": 1,
+  "sensors": [
+    {
+      "sensorname": "Temperature",
+      "unit": "r",
+      "unitname": "Celsius"
+    }
+  ]
+}
+```
+
+**Sensor readings request:**
+
+```json
+{
+  "sessionid": 1,
+  "readings": [
+    {
+      "sensorname": "Temperature",
+      "event_id": "550e8400-e29b-41d4-a716-446655440000",
+      "recorded_at": "2026-11-22T12:00:00.000Z",
+      "value": 25.5
+    }
+  ]
+}
+```
+
+The readings endpoint accepts up to 500 readings per request. Each reading has a unique event ID to prevent duplicate records from being inserted.
+
+**Device movement request:**
+
+```json
+{
+  "positionx": 3,
+  "positiony": 3
+}
+```
+
+Movement is restricted to mobile devices. Successful movements are stored in `movement_history` and broadcast to connected users through WebSockets.
+
+**Optional query parameters:**
+
+- `sessionid` – Identifies the session associated with the device.
+- `sensor` – Filters historical readings by sensor name.
+- `limit` – Limits the number of returned readings or movement records. The maximum is 1,000.
+
+### 3.4 Simulations
+
+Base path: `/api/simulations`
+
+These endpoints allow the frontend to interact with the Simulator service through the Manager.
+
+| Method | Endpoint | Authentication | Description |
+|---|---|---|---|
+| POST | `/api/simulations` | Required | Starts a new simulation using the supplied device configuration. |
+| GET | `/api/simulations?sessionid={id}` | Required | Retrieves the running simulations associated with a particular session. |
+| DELETE | `/api/simulations/:id?sessionid={id}` | Required | Stops and removes a running simulation. |
+
+**Simulation creation request:**
+
+```json
+{
+  "sessionid": 1,
+  "copies": 10,
+  "config": {
+    "deviceid": "robot",
+    "devicename": "Simulated Robot",
+    "ismobile": true,
+    "positionx": 2,
+    "positiony": 3,
+    "updateintervalseconds": 1,
+    "sensors": [
+      {
+        "sensorname": "Temperature",
+        "unit": "r",
+        "unitname": "Celsius"
+      }
+    ]
+  }
+}
+```
+
+The Manager verifies that the requested session belongs to the authenticated user before forwarding the request to the Simulator.
+
+The Simulator creates the requested number of devices, registers them through the Manager, and begins generating sensor readings at the configured update interval.
+
+The simulation response includes its ID, session ID, status, configuration, number of copies, registration progress, successful readings, failed readings, target data rate, and start time.
+
+### 3.5 Internal Endpoints
+
+These endpoints are intended for communication between the Simulator and Manager. They are not intended to be called directly by the frontend.
+
+They are protected using the `x-simulator-token` HTTP header.
+
+| Method | Endpoint | Authentication | Description |
+|---|---|---|---|
+| POST | `/api/registerclient` | Simulator service token | Registers a simulated device and its sensor configuration. |
+| POST | `/api/internal/devices/:deviceid/readings` | Simulator service token | Receives and stores generated sensor readings. |
+
+The Simulator uses these endpoints to communicate with the Manager without requiring an individual user authentication cookie.
+
+The Manager validates the incoming data, checks device ownership and session associations where applicable, stores the information in PostgreSQL, and broadcasts relevant updates.
+
+### 3.6 Health and Compatibility Endpoints
+
+| Method | Endpoint | Authentication | Description |
+|---|---|---|---|
+| GET | `/health` | Not required | Checks that the Manager is running and can communicate with PostgreSQL. |
+| GET | `/api/click` | Not required | Lightweight compatibility endpoint that returns a simple API response. |
+
+The Simulator also exposes its own `GET /health` endpoint on port `4000` for container health checks.
+
+---
+
+## 4. WebSocket Communication
+
+The Manager also maintains a WebSocket endpoint:
+
+`ws://localhost:3000/ws`
+
+The WebSocket connection uses the same HTTP-only authentication cookie as the REST API.
+
+Once authenticated, the connection is associated with the user's account. The Manager broadcasts relevant events only to WebSocket connections belonging to that user.
+
+The following events are currently supported:
+
+| Event | Description |
+|---|---|
+| `device_registered` | Broadcast when a new device is registered. |
+| `sensor_reading` | Broadcast when new sensor readings are successfully inserted. |
+| `device_moved` | Broadcast when a mobile device changes position. |
+
+WebSockets provide real-time updates to connected clients without requiring the frontend to continuously request the latest information.
+
+PostgreSQL remains the persistent source of truth. The frontend can retrieve the latest state through the REST API if it disconnects and misses an event.
+
+---
+
+## 5. How the Backend Services Work Together
+
+The backend uses two separate services to distinguish between application management and device simulation.
+
+### Manager
+
+The Manager is responsible for:
+
+- Handling frontend HTTP requests.
+- Authenticating users and validating access to their sessions.
+- Managing device registration and movement.
+- Communicating with PostgreSQL.
+- Storing sensor readings.
+- Managing WebSocket connections and broadcasting events.
+- Forwarding simulation requests to the Simulator.
+
+### Simulator
+
+The Simulator is responsible for:
+
+- Creating simulated devices.
+- Generating sensor values based on their configured data types.
+- Sending device registration requests to the Manager.
+- Periodically transmitting sensor readings.
+- Tracking simulation progress and stopping simulation timers when requested.
+
+The Simulator does not connect directly to PostgreSQL. All persistent data operations go through the Manager.
+
+### Data Flow
+
+```text
+                 Frontend
+                    |
+             HTTP / WebSocket
+                    |
+                    v
+             Manager (Express)
+                /       \
+               /         \
+              v           v
+        PostgreSQL     Simulator
+                           |
+                     HTTP Requests
+                           |
+                           v
+                        Manager
+                           |
+                           v
+                      PostgreSQL
+```
+
+This separation allows the Manager and Simulator to be developed, deployed, and scaled independently.
+
+**Current implementation note:** Simulation runtime information, including active simulation timers and progress counters, is stored in the Simulator's memory. PostgreSQL stores the registered devices and generated sensor readings. Consequently, restarting the Simulator stops its active simulations, and its in-memory simulation list is not persistent.
+
+---
+
+## 6. Running the Backend
+
+The backend is containerized using Docker and Docker Compose.
+
+The Compose configuration is located at:
+
+`infrastructure/compose/compose.yaml`
+
+It defines four services:
+
+| Service | Responsibility | Port |
+|---|---|---|
+| `db` | PostgreSQL database | 5432 (internal) |
+| `api` | Manager Express API | 3000 |
+| `simulator` | Device simulation service | 4000 (internal) |
+| `frontend` | Nginx frontend | 8080 |
+
+### Prerequisites
+
+- Docker Desktop
+- Docker Compose
+- A configured `.env` file in the project root
+
+The `.env` file should define the following values:
+
+```env
+POSTGRES_PASSWORD=your_database_password
+SIMULATOR_SERVICE_TOKEN=your_random_service_token
+```
+
+The database password must match the existing PostgreSQL volume credentials. Changing the environment variable does not automatically change the password of an already initialized database.
+
+### Start the Backend
+
+From the project root, run:
+
+```bash
+docker compose --env-file .env -f infrastructure/compose/compose.yaml up --build db api simulator
+```
+
+This builds the backend image and starts PostgreSQL, the Manager, and Simulator services.
+
+To start the entire application, including the frontend, run:
 
 ```bash
 docker compose --env-file .env -f infrastructure/compose/compose.yaml up --build
 ```
 
-This starts:
-
-- `db` — PostgreSQL
-- `api` — manager API on port `3000`
-- `simulator` — simulation service on internal port `4000`
-- `frontend` — Nginx frontend on port `8080`
-
-The manager waits for PostgreSQL to pass its health check. The simulator waits for the manager API to pass its health check.
-
-Useful URLs:
-
-- Manager health: http://localhost:3000/health
-- Frontend: http://localhost:8080
-
-To run only the database and backend services (for example, while running Vite separately):
+### Check Running Containers
 
 ```bash
-docker compose --env-file .env -f infrastructure/compose/compose.yaml up --build -d db api simulator
+docker compose --env-file .env -f infrastructure/compose/compose.yaml ps
 ```
 
-To stop the Compose services, run from the repository root:
+### View Logs
+
+```bash
+docker compose --env-file .env -f infrastructure/compose/compose.yaml logs -f api
+```
+
+```bash
+docker compose --env-file .env -f infrastructure/compose/compose.yaml logs -f simulator
+```
+
+```bash
+docker compose --env-file .env -f infrastructure/compose/compose.yaml logs -f db
+```
+
+### Stop the Services
 
 ```bash
 docker compose --env-file .env -f infrastructure/compose/compose.yaml down
 ```
 
-PostgreSQL uses the named `ece1779_postgres_data` volume. `docker compose down` preserves that volume; `docker compose down -v` deletes it and should only be used when you intentionally want to reset the local database.
+The PostgreSQL data is stored in a named Docker volume called `ece1779_postgres_data`. Stopping the containers does not delete the database records.
 
-## Run Node processes directly (optional)
-
-The backend package defines:
+To remove the database volume as well, Docker Compose supports:
 
 ```bash
-npm start
-npm run start:simulator
-npm run check
+docker compose --env-file .env -f infrastructure/compose/compose.yaml down -v
 ```
 
-Run these commands from `backend/`. Direct execution requires PostgreSQL and the simulator's manager API URL, service token, and database environment variables to be configured. For that reason, Docker Compose is the simpler local startup path.
+**Warning:** This deletes the persistent PostgreSQL data.
 
-## Configuration
+---
 
-The Compose file supplies the service configuration, including:
+## 7. Development
 
-- PostgreSQL host, port, database, username, and password
-- `SIMULATOR_URL` for the manager to reach the simulator
-- `API_URL` for the simulator to reach the manager
-- `SIMULATOR_SERVICE_TOKEN` shared by the manager and simulator
-- `ALLOWED_ORIGINS` for the manager's browser-origin checks
+The backend uses ES modules and defines the following npm scripts in `package.json`:
 
-The Compose file includes local fallback credentials for convenience. Replace them with strong local development values in `.env` and do not commit that file.
+| Command | Description |
+|---|---|
+| `npm start` | Starts the Manager service. |
+| `npm run start:simulator` | Starts the Simulator service. |
+| `npm run check` | Runs Node.js syntax checks on the Manager and Simulator entry points. |
+
+For local development, PostgreSQL must be running and the required database environment variables must be configured.
+
+The backend Dockerfile is used to build both the Manager and Simulator images. Docker Compose starts each service using its respective entry point.
