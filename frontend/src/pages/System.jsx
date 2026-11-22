@@ -98,7 +98,7 @@ export function System() {
   const simulator = data?.simulators?.[0];
 
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-6">
+    <main className="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
       <header className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">System Monitor</h1>

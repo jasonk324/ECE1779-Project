@@ -10,7 +10,7 @@ function Home() {
   const staticCount = devices.length - mobileCount;
 
   return (
-    <main className="mx-auto max-w-[1600px] p-4 md:p-6">
+    <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
       {/* Session information */}
       <header className="mb-6">
         <p className="text-sm font-medium text-slate-500">

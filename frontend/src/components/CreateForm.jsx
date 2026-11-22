@@ -27,7 +27,7 @@ export function CreateForm() {
 
   return (
     <form
-      className="mx-auto w-full max-w-7xl space-y-6"
+      className="w-full space-y-6"
       onSubmit={startSimulation}
     >
       {/* Device Configuration */}

@@ -186,7 +186,7 @@ export function Device() {
 
   if (!deviceId) {
     return (
-      <main className="mx-auto w-full max-w-7xl p-6">
+      <main className="mx-auto w-full max-w-screen-2xl p-6">
         <h1 className="text-2xl font-bold text-slate-900">Device</h1>
         <p className="mt-2 text-sm text-slate-500">Select a device from the Devices page.</p>
       </main>
@@ -194,12 +194,12 @@ export function Device() {
   }
 
   if (!device && loading) {
-    return <main className="mx-auto w-full max-w-7xl p-6 text-sm text-slate-500">Loading device information…</main>;
+    return <main className="mx-auto w-full max-w-screen-2xl p-6 text-sm text-slate-500">Loading device information…</main>;
   }
 
   if (!device) {
     return (
-      <main className="mx-auto w-full max-w-7xl p-6">
+      <main className="mx-auto w-full max-w-screen-2xl p-6">
         <button type="button" onClick={() => navigate("/devices")} className="mb-5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
           ← Back to Devices
         </button>
@@ -212,7 +212,7 @@ export function Device() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-6">
+    <main className="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <button type="button" onClick={() => navigate("/devices")} className="mb-3 inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-600 hover:text-blue-700">

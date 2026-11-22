@@ -6,18 +6,21 @@ export function CreateDevice() {
   const { sessionId } = useData();
 
   return (
-    <main className="max-w-[1600px] mx-auto w-full max-w-7xl p-6">
-      <h1 className="text-2xl font-bold text-slate-900">Create a device</h1>
-      <p className="muted">Configure a virtual device. The simulator registers it with the API and starts publishing telemetry.</p>
-      {!sessionId && <p className="error">Select a simulation session before starting a simulation.</p>}
-      <div className="mt-6">
-        <CreateForm />
-      </div>
-      <h1 className="text-2xl font-bold text-slate-900">Device Summary</h1>
-      <p className="muted">All generated devices will appear here.</p>
-      <div>
-        <DeviceList />
-      </div>
+    <main className="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
+      <header>
+        <h1 className="text-2xl font-bold text-slate-900">Simulate devices</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Configure a virtual device. The simulator registers each copy with the API, then publishes its readings over MQTT.
+        </p>
+        {!sessionId && (
+          <p className="mt-3 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800">
+            Select a simulation session before starting a simulation.
+          </p>
+        )}
+      </header>
+
+      <CreateForm />
+      <DeviceList />
     </main>
   );
 }
