@@ -1,8 +1,9 @@
-"""Example HTTP device client for the simplified backend.
+"""Example device client.
 
 The client signs in as an application user, registers a device in one of that
-user's sessions, then posts batches of readings over HTTP. No MQTT dependency
-or broker is required.
+user's sessions, then publishes readings to the MQTT broker returned by the
+registration (the ingesters store them). Use --transport http to post readings
+straight to the API instead.
 """
 
 import argparse
@@ -16,10 +17,11 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 DEFAULT_CONFIG_PATH = Path(__file__).with_name("config.json")
+MQTT_PUBLISH_TIMEOUT_SECONDS = 10
 DATA_TYPES = {"na", "r", "2d", "i", "s", "b"}
 
 
@@ -121,14 +123,51 @@ def choose_session(api: ApiClient, requested_id: int | None) -> int:
     return int(default["id"])
 
 
+def make_readings(config: dict) -> list[dict]:
+    return [
+        {
+            "sensorname": sensor["sensorname"],
+            "event_id": str(uuid.uuid4()),
+            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "value": generate_value(sensor["unit"]),
+        }
+        for sensor in config["sensors"]
+    ]
+
+
+class MqttPublisher:
+    def __init__(self, details: dict, override_url: str | None):
+        import paho.mqtt.client as paho  # Only needed for the MQTT transport.
+
+        endpoint = urlparse(override_url or details["endpoint"])
+        self.topic = details["topic"]
+        self.qos = int(details.get("qos", 1))
+        self.client = paho.Client(paho.CallbackAPIVersion.VERSION2, protocol=paho.MQTTv5)
+        self.client.connect(endpoint.hostname or "localhost", endpoint.port or 1883)
+        self.client.loop_start()
+
+    def send(self, readings: list[dict]) -> None:
+        info = self.client.publish(self.topic, json.dumps({"readings": readings}), qos=self.qos)
+        info.wait_for_publish(MQTT_PUBLISH_TIMEOUT_SECONDS)
+        if not info.is_published():
+            raise RuntimeError("MQTT broker did not acknowledge the readings")
+
+    def close(self) -> None:
+        self.client.loop_stop()
+        self.client.disconnect()
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Register a device and send HTTP sensor readings.")
+    parser = argparse.ArgumentParser(description="Register a device and send sensor readings.")
     parser.add_argument("--api-url", default="http://localhost:8080", help="Frontend/Nginx base URL")
     parser.add_argument("--config", default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--username")
     parser.add_argument("--password")
     parser.add_argument("--session-id", type=int)
     parser.add_argument("--count", type=int, help="Number of reading batches (default: run until stopped)")
+    parser.add_argument("--transport", choices=("mqtt", "http"), default="mqtt",
+                        help="Send readings over MQTT to the ingesters (default) or HTTP to the API")
+    parser.add_argument("--mqtt-url", help="Override the MQTT endpoint returned by registration")
     args = parser.parse_args()
 
     if args.count is not None and args.count < 1:
@@ -159,26 +198,30 @@ def main() -> int:
                 for sensor in config["sensors"]
             ],
         }
-        api.request("POST", "/api/devices/register", registration)
+        registered = api.request("POST", "/api/devices/register", registration)
         print(f"Registered {config['deviceid']} in session {session_id}.")
 
-        rounds = 0
+        publisher = None
+        if args.transport == "mqtt":
+            publisher = MqttPublisher(registered["mqtt"], args.mqtt_url)
+            print(f"Publishing to {registered['mqtt']['topic']}")
         endpoint = f"/api/devices/{config['deviceid']}/readings?{urlencode({'sessionid': session_id})}"
-        while args.count is None or rounds < args.count:
-            readings = [
-                {
-                    "sensorname": sensor["sensorname"],
-                    "event_id": str(uuid.uuid4()),
-                    "recorded_at": datetime.now(timezone.utc).isoformat(),
-                    "value": generate_value(sensor["unit"]),
-                }
-                for sensor in config["sensors"]
-            ]
-            result = api.request("POST", endpoint, {"readings": readings})
-            rounds += 1
-            print(f"Batch {rounds}: sent {result.get('inserted', 0)} reading(s).")
-            if args.count is None or rounds < args.count:
-                time.sleep(float(config["updateintervalseconds"]))
+
+        rounds = 0
+        try:
+            while args.count is None or rounds < args.count:
+                readings = make_readings(config)
+                if publisher:
+                    publisher.send(readings)
+                else:
+                    api.request("POST", endpoint, {"readings": readings})
+                rounds += 1
+                print(f"Batch {rounds}: sent {len(readings)} reading(s) over {args.transport.upper()}.")
+                if args.count is None or rounds < args.count:
+                    time.sleep(float(config["updateintervalseconds"]))
+        finally:
+            if publisher:
+                publisher.close()
 
     except (OSError, ValueError, RuntimeError, KeyError) as error:
         print(f"Device client error: {error}", file=sys.stderr)
