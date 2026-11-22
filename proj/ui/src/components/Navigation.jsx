@@ -1,13 +1,30 @@
-import React from 'react';
-import { NavLink } from "react-router-dom";
-import UofT from '../assets/UofT.png';
+
+import React from "react";
+import { NavLink, useNavigate } from "react-router-dom";
+import UofT from "../assets/UofT.png";
+import { useAuth } from "../context/AuthContext";
 
 const Navigation = () => {
+  const { logout, currentUser } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      navigate("/Login", { replace: true });
+    } catch (error) {
+      console.error("Logout failed:", error);
+    }
+  };
+
   return (
     <nav className="flex items-center justify-between border-b border-slate-200 bg-white px-6 py-4">
-
       <div className="flex items-center gap-3">
-        <img src={UofT} alt="University of Toronto" className="h-10 w-10 object-contain"/>
+        <img
+          src={UofT}
+          alt="University of Toronto"
+          className="h-10 w-10 object-contain"
+        />
 
         <div>
           <h1 className="text-xl font-bold tracking-tight">
@@ -18,40 +35,60 @@ const Navigation = () => {
           </p>
         </div>
       </div>
-      
-      <div className="flex flex-wrap gap-2">
-      <NavLink
-        to="/" end className={({ isActive }) =>
-          `rounded border px-4 py-2 font-semibold transition-colors ${isActive 
-            ? "border-blue-600 bg-blue-500 text-white"
-            : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"
-          }`
-        }
-      >
-        Home
-      </NavLink>
-      <NavLink
-        to="/AllDevices" className={({ isActive }) =>
-          `rounded border px-4 py-2 font-semibold transition-colors ${isActive 
-            ? "border-blue-600 bg-blue-500 text-white"
-            : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"
-          }`
-        }
-      >
-        Devices
-      </NavLink>
-      <NavLink
-        to="/Simulate" className={({ isActive }) =>
-          `rounded border px-4 py-2 font-semibold transition-colors ${isActive 
-            ? "border-blue-600 bg-blue-500 text-white"
-            : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"
-          }`
-        }
-      >
-        Simulate
-      </NavLink>
-      </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <NavLink
+          to="/Home"
+          className={({ isActive }) =>
+            `rounded border px-4 py-2 font-semibold transition-colors ${
+              isActive
+                ? "border-blue-600 bg-blue-500 text-white"
+                : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"
+            }`
+          }
+        >
+          Home
+        </NavLink>
+
+        <NavLink
+          to="/AllDevices"
+          className={({ isActive }) =>
+            `rounded border px-4 py-2 font-semibold transition-colors ${
+              isActive
+                ? "border-blue-600 bg-blue-500 text-white"
+                : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"
+            }`
+          }
+        >
+          Devices
+        </NavLink>
+
+        <NavLink
+          to="/Simulate"
+          className={({ isActive }) =>
+            `rounded border px-4 py-2 font-semibold transition-colors ${
+              isActive
+                ? "border-blue-600 bg-blue-500 text-white"
+                : "border-blue-500 bg-transparent text-blue-700 hover:bg-blue-500 hover:text-white"
+            }`
+          }
+        >
+          Simulate
+        </NavLink>
+
+        <div className="mx-2 hidden h-8 border-l border-slate-200 sm:block" />
+
+        <span className="hidden text-sm text-slate-600 md:block">
+          {currentUser?.username}
+        </span>
+
+        <button
+          onClick={handleLogout}
+          className="rounded border border-red-500 px-4 py-2 font-semibold text-red-600 transition-colors hover:bg-red-500 hover:text-white"
+        >
+          Log Out
+        </button>
+      </div>
     </nav>
   );
 };

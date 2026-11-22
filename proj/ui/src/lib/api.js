@@ -6,11 +6,13 @@ export function usePolling(url, intervalMs = 2000) {
     const [error, setError] = useState(null);
 
     useEffect(() => {
+        setData(null);
+        setError(null);
         if (!url) return undefined;
         let cancelled = false;
         async function load() {
             try {
-                const response = await fetch(url);
+                const response = await fetch(url, { credentials: "include" });
                 if (!response.ok) throw new Error(`Request failed (${response.status})`);
                 const body = await response.json();
                 if (!cancelled) {

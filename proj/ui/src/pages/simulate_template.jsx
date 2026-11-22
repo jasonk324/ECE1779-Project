@@ -150,29 +150,6 @@ export function Simulate_Template({
           <button type="button" onClick={addSensor}>Add sensor</button>
         </fieldset>
 
-        <fieldset>
-          <legend>Account</legend>
-
-          <label>
-            Username
-            <input
-              value={form.username}
-              onChange={(e) => setField("username", e.target.value)}
-              required
-            />
-          </label>
-
-          <label>
-            Password
-            <input
-              type="password"
-              value={form.password}
-              onChange={(e) => setField("password", e.target.value)}
-              required
-            />
-          </label>
-        </fieldset>
-
         {formError && <p className="error">{formError}</p>}
 
         <div className="actions">

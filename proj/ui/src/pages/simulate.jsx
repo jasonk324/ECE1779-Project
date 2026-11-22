@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { usePolling } from "../lib/api";
 import { Simulate_Template } from "./simulate_template";
+import { useData } from "../context/DataContext";
 
 const emptySensor = { sensorname: "", unit: "r", unitname: "" };
 
@@ -13,8 +14,6 @@ const initialForm = {
   positiony: 3,
   updateintervalseconds: 1,
   copies: 1,
-  username: "test",
-  password: "test123",
   sensors: [
     { sensorname: "Temperature", unit: "r", unitname: "Celsius" },
     { sensorname: "Humidity", unit: "r", unitname: "%" },
@@ -60,6 +59,7 @@ function downloadConfig(form) {
 async function sendJson(url, method, body) {
   const response = await fetch(url, {
     method,
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body ?? {}),
   });
@@ -73,9 +73,13 @@ async function sendJson(url, method, body) {
 
 function Simulate({ openDevice }) {
   const [form, setForm] = useState(initialForm);
+  const { sessionId } = useData();
+  const { data: simulations, error } = usePolling(
+    sessionId ? `/api/simulations?sessionid=${encodeURIComponent(sessionId)}` : null,
+    2000
+  );
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
-  const { data: simulations, error } = usePolling("/api/simulations", 2000);
 
   const setField = (field, value) =>
     setForm((current) => ({ ...current, [field]: value }));
@@ -115,9 +119,9 @@ function Simulate({ openDevice }) {
     }
 
     try {
+      if (!sessionId) throw new Error("Select a simulation session before starting a simulation.");
       await sendJson("/api/simulations", "POST", {
-        username: form.username,
-        password: form.password,
+        sessionid: Number(sessionId),
         copies: Number(form.copies),
         config: toConfig(form),
       });
@@ -130,7 +134,11 @@ function Simulate({ openDevice }) {
 
   async function stop(id) {
     try {
-      await sendJson(`/api/simulations/${id}`, "DELETE");
+      if (!sessionId) throw new Error("No simulation session is selected.");
+      await sendJson(
+        `/api/simulations/${encodeURIComponent(id)}?sessionid=${encodeURIComponent(sessionId)}`,
+        "DELETE"
+      );
     } catch (err) {
       setFormError(err.message);
     }

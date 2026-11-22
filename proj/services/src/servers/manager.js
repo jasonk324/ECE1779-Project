@@ -4,6 +4,7 @@ import cors from "cors";
 import http from "node:http";
 import bcrypt from "bcryptjs";
 import pg from "pg";
+import { randomBytes, createHash } from "node:crypto";
 import { WebSocketServer } from "ws";
 import { CLICK, registerHandler } from "../../common/commmon.js";
 import { managerMessages } from "../../common/messages.js";
@@ -42,6 +43,218 @@ registerHandler("api", app, CLICK, handle);
 
 const pool = new pg.Pool({ connectionTimeoutMillis: 5000 });
 pool.on("error", (error) => console.error("PostgreSQL connection error:", error.message));
+
+// Authentication session helpers.
+const AUTH_COOKIE = "sid";
+const AUTH_SESSION_DAYS = 7;
+const SIMULATOR_SERVICE_TOKEN = process.env.SIMULATOR_SERVICE_TOKEN || "local-simulator-service-token";
+
+function hashToken(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function setAuthCookie(res, token) {
+  const maxAge = AUTH_SESSION_DAYS * 24 * 60 * 60;
+  res.setHeader(
+    "Set-Cookie",
+    `${AUTH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`
+  );
+}
+
+function clearAuthCookie(res) {
+  res.setHeader(
+    "Set-Cookie",
+    `${AUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${process.env.NODE_ENV === "production" ? "; Secure" : ""}`
+  );
+}
+
+function getCookie(req, name) {
+  const cookies = req.headers.cookie?.split(";") || [];
+
+  for (const cookie of cookies) {
+    const separator = cookie.indexOf("=");
+    if (separator === -1) continue;
+
+    const key = cookie.slice(0, separator).trim();
+    const value = cookie.slice(separator + 1).trim();
+
+    if (key === name) return decodeURIComponent(value);
+  }
+
+  return null;
+}
+
+async function requireAuth(req, res, next) {
+  try {
+    const token = getCookie(req, AUTH_COOKIE);
+
+    if (!token) {
+      return res.status(401).json({ error: "Authentication required" });
+    }
+
+    const { rows: [session] } = await pool.query(
+      `SELECT u.id, u.username
+       FROM auth_sessions a
+       JOIN users u ON u.id = a.user_id
+       WHERE a.token_hash = $1
+         AND a.expires_at > NOW()`,
+      [hashToken(token)]
+    );
+
+    if (!session) {
+      clearAuthCookie(res);
+      return res.status(401).json({ error: "Invalid or expired session" });
+    }
+
+    req.user = { id: session.id, username: session.username };
+    next();
+  } catch (error) {
+    console.error("Authentication check failed:", error.message);
+    res.status(500).json({ error: "Authentication check failed" });
+  }
+}
+
+// Account registration creates a user and their initial simulation session.
+app.post("/api/auth/register", async (req, res) => {
+  const { username, password } = req.body;
+
+  if (
+    typeof username !== "string" ||
+    !/^[a-zA-Z0-9_-]{3,32}$/.test(username.trim()) ||
+    typeof password !== "string" ||
+    password.length < 6 ||
+    Buffer.byteLength(password, "utf8") > 72
+  ) {
+    return res.status(400).json({
+      error: "Username must be 3-32 characters. Password must be 6-72 bytes."
+    });
+  }
+
+  const db = await pool.connect();
+
+  try {
+    await db.query("BEGIN");
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const { rows: [user] } = await db.query(
+      `INSERT INTO users (username, password_hash)
+       VALUES ($1, $2)
+       RETURNING id, username`,
+      [username.trim(), passwordHash]
+    );
+
+    await db.query(
+      `INSERT INTO sessions (user_id, name)
+       VALUES ($1, 'Default Session')`,
+      [user.id]
+    );
+
+    await db.query("COMMIT");
+
+    res.status(201).json({
+      message: "Account created successfully",
+      user: { id: user.id, username: user.username }
+    });
+  } catch (error) {
+    await db.query("ROLLBACK");
+
+    if (error.code === "23505") {
+      return res.status(409).json({ error: "Username already exists" });
+    }
+
+    console.error("Registration failed:", error.message);
+    res.status(500).json({ error: "Registration failed" });
+  } finally {
+    db.release();
+  }
+});
+
+// Login verifies the password and creates an HTTP-only browser session.
+app.post("/api/auth/login", async (req, res) => {
+  const { username, password } = req.body;
+
+  if (
+    typeof username !== "string" ||
+    typeof password !== "string" ||
+    !username.trim() ||
+    !password
+  ) {
+    return res.status(400).json({ error: "Username and password are required" });
+  }
+
+  try {
+    const { rows: [user] } = await pool.query(
+      `SELECT id, username, password_hash
+       FROM users
+       WHERE username = $1`,
+      [username.trim()]
+    );
+
+    if (!user || !await bcrypt.compare(password, user.password_hash)) {
+      return res.status(401).json({ error: "Invalid username or password" });
+    }
+
+    const token = randomBytes(32).toString("hex");
+
+    await pool.query(
+      `INSERT INTO auth_sessions (user_id, token_hash, expires_at)
+       VALUES ($1, $2, NOW() + INTERVAL '7 days')`,
+      [user.id, hashToken(token)]
+    );
+
+    setAuthCookie(res, token);
+    res.json({
+      message: "Login successful",
+      user: { id: user.id, username: user.username }
+    });
+  } catch (error) {
+    console.error("Login failed:", error.message);
+    res.status(500).json({ error: "Login failed" });
+  }
+});
+
+// Logout revokes the current browser session.
+app.post("/api/auth/logout", async (req, res) => {
+  try {
+    const token = getCookie(req, AUTH_COOKIE);
+
+    if (token) {
+      await pool.query(
+        "DELETE FROM auth_sessions WHERE token_hash = $1",
+        [hashToken(token)]
+      );
+    }
+
+    clearAuthCookie(res);
+    res.json({ message: "Logout successful" });
+  } catch (error) {
+    console.error("Logout failed:", error.message);
+    res.status(500).json({ error: "Logout failed" });
+  }
+});
+
+// Returns the identity associated with the current browser session.
+app.get("/api/auth/me", requireAuth, (req, res) => {
+  res.json({ authenticated: true, user: req.user });
+});
+
+// Returns only simulation sessions owned by the authenticated user.
+app.get("/api/sessions", requireAuth, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, name, status, created_at, start_time, end_time
+       FROM sessions
+       WHERE user_id = $1
+       ORDER BY created_at, id`,
+      [req.user.id]
+    );
+
+    res.json(rows);
+  } catch (error) {
+    console.error("Session listing failed:", error.message);
+    res.status(500).json({ error: "Unable to retrieve sessions" });
+  }
+});
 
 
 // Broadcast an event to all connected WebSocket clients.
@@ -97,20 +310,6 @@ async function resolveSession(userId, sessionId = null) {
 }
 
 // Changed to fit 6 databases instead of 4
-// Temporary development helper until authentication is implemented.
-// Uses the test user's Default Session when no session ID is supplied.
-async function resolveDevelopmentSession(sessionId = null) {
-  const { rows: [user] } = await pool.query(
-    "SELECT id FROM users WHERE username = $1",
-    ["test"],
-  );
-
-  if (!user) return null;
-
-  return resolveSession(user.id, sessionId);
-}
-
-// Changed to fit 6 databases instead of 4
 // Validates optional session IDs supplied through API query parameters.
 function parseSessionId(value) {
   if (value === undefined) return null;
@@ -126,8 +325,7 @@ function parseSessionId(value) {
 // Registers devices under sessions and stores their mobility and initial coordinates.
 async function registerClient(req, res) {
   const {
-    username,
-    password,
+    ownerid,
     sessionid,
     deviceid,
     devicename,
@@ -138,9 +336,8 @@ async function registerClient(req, res) {
     positiony = 0,
   } = req.body;
 
-  if (typeof username !== "string" || !username ||
-      typeof password !== "string" || !password ||
-      (sessionid != null && (!Number.isSafeInteger(sessionid) || sessionid <= 0)) ||
+  if (!Number.isSafeInteger(ownerid) || ownerid <= 0 ||
+      !Number.isSafeInteger(sessionid) || sessionid <= 0 ||
       typeof deviceid !== "string" || !deviceIdPattern.test(deviceid) ||
       typeof devicename !== "string" || !devicename.trim() ||
       !Number.isFinite(updateintervalseconds) || updateintervalseconds <= 0 ||
@@ -155,22 +352,9 @@ async function registerClient(req, res) {
     return res.status(400).json({ error: "Invalid device registration data" });
   }
 
-  const { rows: [user] } = await pool.query(
-    "SELECT id, password_hash FROM users WHERE username = $1",
-    [username],
-  );
-
-  if (!user || !await bcrypt.compare(password, user.password_hash)) {
-    return res.status(401).json({ error: "Invalid username or password" });
-  }
-
-  // Changed to fit 6 databases instead of 4
-  // Finds the requested session and verifies that it belongs to the authenticated user.
-  const session = await resolveSession(user.id, sessionid ?? null);
-
-  if (!session) {
-    return res.status(404).json({ error: "Session not found" });
-  }
+  // Only the trusted simulator service can call this endpoint.
+  const session = await resolveSession(ownerid, sessionid);
+  if (!session) return res.status(404).json({ error: "Session not found" });
 
   const db = await pool.connect();
 
@@ -233,7 +417,6 @@ async function registerClient(req, res) {
         positionx,
         positiony,
         updateintervalseconds,
-        username,
         sensors: sensors.map((sensor) => ({
           sensorname: sensor.sensorname,
           unit: sensor.unit,
@@ -265,6 +448,9 @@ async function registerClient(req, res) {
 
 registerHandler("api", app, managerMessages.registerClient, async (req, res) => {
   try {
+    if (req.get("x-simulator-token") !== SIMULATOR_SERVICE_TOKEN) {
+      return res.status(401).json({ error: "Simulator service authentication required" });
+    }
     await registerClient(req, res);
   } catch (error) {
     console.error("Device registration failed:", error.message);
@@ -280,7 +466,7 @@ async function listDevices(req, res) {
   if (Number.isNaN(sessionId))
     return res.status(400).json({ error: "Invalid session ID" });
 
-  const session = await resolveDevelopmentSession(sessionId);
+  const session = await resolveSession(req.user.id, sessionId);
 
   if (!session)
     return res.status(404).json({ error: "Session not found" });
@@ -343,7 +529,7 @@ async function deviceReadings(req, res) {
   const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 1000);
   const sensor = typeof req.query.sensor === "string" ? req.query.sensor : null;
 
-  const session = await resolveDevelopmentSession(sessionId);
+  const session = await resolveSession(req.user.id, sessionId);
 
   if (!session)
     return res.status(404).json({ error: "Session not found" });
@@ -393,7 +579,7 @@ async function moveDevice(req, res) {
       !Number.isSafeInteger(positiony) || positiony < 0)
     return res.status(400).json({ error: "Invalid device coordinates" });
 
-  const session = await resolveDevelopmentSession(sessionId);
+  const session = await resolveSession(req.user.id, sessionId);
 
   if (!session)
     return res.status(404).json({ error: "Session not found" });
@@ -500,7 +686,7 @@ async function deviceMovementHistory(req, res) {
 
   const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 1000);
 
-  const session = await resolveDevelopmentSession(sessionId);
+  const session = await resolveSession(req.user.id, sessionId);
 
   if (!session)
     return res.status(404).json({ error: "Session not found" });
@@ -525,23 +711,27 @@ async function deviceMovementHistory(req, res) {
   res.json(rows);
 }
 
-for (const [message, handler] of [
-  [managerMessages.listDevices, listDevices],
-  [managerMessages.deviceReadings, deviceReadings],
-]) {
-  registerHandler("api", app, message, async (req, res) => {
-    try {
-      await handler(req, res);
-    } catch (error) {
-      console.error(`${message.method} ${message.path} failed:`, error.message);
-      res.status(500).json({ error: "Request failed" });
-    }
-  });
-}
+app.get("/api/devices", requireAuth, async (req, res) => {
+  try {
+    await listDevices(req, res);
+  } catch (error) {
+    console.error("GET /api/devices failed:", error.message);
+    res.status(500).json({ error: "Request failed" });
+  }
+});
+
+app.get("/api/devices/:deviceid/readings", requireAuth, async (req, res) => {
+  try {
+    await deviceReadings(req, res);
+  } catch (error) {
+    console.error("GET device readings failed:", error.message);
+    res.status(500).json({ error: "Request failed" });
+  }
+});
 
 // Changed to fit 6 databases instead of 4
 // Registers the device movement and movement-history endpoints.
-app.patch("/api/devices/:deviceid/position", async (req, res) => {
+app.patch("/api/devices/:deviceid/position", requireAuth, async (req, res) => {
   try {
     await moveDevice(req, res);
   } catch (error) {
@@ -550,7 +740,7 @@ app.patch("/api/devices/:deviceid/position", async (req, res) => {
   }
 });
 
-app.get("/api/devices/:deviceid/movements", async (req, res) => {
+app.get("/api/devices/:deviceid/movements", requireAuth, async (req, res) => {
   try {
     await deviceMovementHistory(req, res);
   } catch (error) {
@@ -563,16 +753,34 @@ app.get("/api/devices/:deviceid/movements", async (req, res) => {
 const simulatorUrl = process.env.SIMULATOR_URL || "http://simulator:4000";
 
 async function proxyToSimulator(req, res) {
-  const response = await fetch(new URL(req.originalUrl.replace(/^\/api/, ""), simulatorUrl), {
+  const rawSessionId = req.method === "POST" ? req.body.sessionid : req.query.sessionid;
+  const sessionId = parseSessionId(String(rawSessionId ?? ""));
+  if (!sessionId || Number.isNaN(sessionId)) {
+    return res.status(400).json({ error: "A valid session ID is required" });
+  }
+
+  const session = await resolveSession(req.user.id, sessionId);
+  if (!session) return res.status(404).json({ error: "Session not found" });
+
+  const target = new URL(req.originalUrl.replace(/^\/api/, ""), simulatorUrl);
+  target.searchParams.set("ownerid", String(req.user.id));
+  target.searchParams.set("sessionid", String(session.id));
+
+  const body = req.method === "POST"
+    ? { ...req.body, ownerid: req.user.id, sessionid: session.id }
+    : undefined;
+
+  const response = await fetch(target, {
     method: req.method,
-    headers: { "Content-Type": "application/json" },
-    body: req.method === "POST" ? JSON.stringify(req.body) : undefined,
+    headers: {
+      "Content-Type": "application/json",
+      "x-simulator-token": SIMULATOR_SERVICE_TOKEN,
+    },
+    body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(10000),
   });
 
-  if (response.status === 204)
-    return res.status(204).end();
-
+  if (response.status === 204) return res.status(204).end();
   res.status(response.status).json(await response.json());
 }
 
@@ -581,13 +789,15 @@ for (const message of [
   managerMessages.startSimulation,
   managerMessages.stopSimulation,
 ]) {
-  registerHandler("api", app, message, async (req, res) => {
-    try {
-      await proxyToSimulator(req, res);
-    } catch (error) {
-      console.error("Simulator request failed:", error.message);
-      res.status(502).json({ error: "Simulator unavailable" });
-    }
+  registerHandler("api", app, message, (req, res) => {
+    requireAuth(req, res, async () => {
+      try {
+        await proxyToSimulator(req, res);
+      } catch (error) {
+        console.error("Simulator request failed:", error.message);
+        res.status(502).json({ error: "Simulator unavailable" });
+      }
+    });
   });
 }
 

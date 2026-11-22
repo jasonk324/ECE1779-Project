@@ -8,6 +8,7 @@ import { deviceIdPattern } from "../helpers/mqttmanager.js";
 
 const port = Number(process.env.PORT || 4000);
 const apiUrl = process.env.API_URL || "http://api:3000";
+const simulatorServiceToken = process.env.SIMULATOR_SERVICE_TOKEN || "local-simulator-service-token";
 // Devices inside the cluster use the internal broker address, not the public one the API hands out.
 const mqttUrl = process.env.MQTT_URL;
 const maxCopies = Number(process.env.MAX_COPIES || 2000);
@@ -29,10 +30,11 @@ const generators = {
 const simulations = new Map();
 
 function parseRequest(body) {
-  const { username, password, config, copies = 1 } = body ?? {};
+  const { ownerid, sessionid, config, copies = 1 } = body ?? {};
 
-  if (typeof username !== "string" || !username || typeof password !== "string" || !password)
-    return { error: "Username and password are required" };
+  if (!Number.isSafeInteger(ownerid) || ownerid <= 0 ||
+      !Number.isSafeInteger(sessionid) || sessionid <= 0)
+    return { error: "A valid owner and simulation session are required" };
   if (!config || typeof config !== "object")
     return { error: "A device config is required" };
 
@@ -86,13 +88,13 @@ function parseRequest(body) {
     return { error: "Device ID is too long for that many copies" };
 
   for (const sim of simulations.values()) {
-    if (sim.deviceIds.some((id) => deviceIds.includes(id)))
+    if (sim.sessionId === sessionid && sim.deviceIds.some((id) => deviceIds.includes(id)))
       return { error: `A simulation is already running device ${sim.config.deviceid}` };
   }
 
   return {
-    username,
-    password,
+    ownerId: ownerid,
+    sessionId: sessionid,
     deviceIds,
     config: {
       deviceid,
@@ -113,15 +115,18 @@ function parseRequest(body) {
 async function registerDevice(sim, deviceId, index) {
   const response = await fetch(`${apiUrl}/api/registerclient`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "x-simulator-token": simulatorServiceToken,
+    },
     body: JSON.stringify({
       ...sim.config,
+      ownerid: sim.ownerId,
+      sessionid: sim.sessionId,
       deviceid: deviceId,
       devicename: sim.deviceIds.length === 1
         ? sim.config.devicename
         : `${sim.config.devicename} #${index + 1}`,
-      username: sim.username,
-      password: sim.password,
     }),
     signal: AbortSignal.timeout(15000),
   });
@@ -195,12 +200,10 @@ async function startSimulation(sim) {
   await Promise.all(
     Array.from({ length: Math.min(registrationConcurrency, sim.deviceIds.length) }, worker)
   );
-  sim.password = null;
 }
 
 function stopSimulation(sim) {
   sim.stopped = true;
-  sim.password = null;
 
   for (const device of sim.devices) {
     device.timers.forEach((timer) => clearTimeout(timer));
@@ -218,6 +221,7 @@ function summarize(sim) {
 
   return {
     id: sim.id,
+    sessionId: sim.sessionId,
     status,
     config: sim.config,
     copies: sim.deviceIds.length,
@@ -236,11 +240,23 @@ function summarize(sim) {
 const app = express();
 app.use(express.json({ limit: "64kb" }));
 
-app.get("/simulations", (_req, res) => {
-  res.json([...simulations.values()].map(summarize));
+function requireManager(req, res, next) {
+  if (req.get("x-simulator-token") !== simulatorServiceToken) {
+    return res.status(401).json({ error: "Manager service authentication required" });
+  }
+  next();
+}
+
+app.get("/simulations", requireManager, (req, res) => {
+  const ownerId = Number(req.query.ownerid);
+  const sessionId = Number(req.query.sessionid);
+  const owned = [...simulations.values()].filter(
+    (sim) => sim.ownerId === ownerId && sim.sessionId === sessionId
+  );
+  res.json(owned.map(summarize));
 });
 
-app.post("/simulations", (req, res) => {
+app.post("/simulations", requireManager, (req, res) => {
   const parsed = parseRequest(req.body);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
 
@@ -262,9 +278,13 @@ app.post("/simulations", (req, res) => {
   res.status(201).json(summarize(sim));
 });
 
-app.delete("/simulations/:id", (req, res) => {
+app.delete("/simulations/:id", requireManager, (req, res) => {
   const sim = simulations.get(req.params.id);
-  if (!sim) return res.status(404).json({ error: "Simulation not found" });
+  const ownerId = Number(req.query.ownerid);
+  const sessionId = Number(req.query.sessionid);
+  if (!sim || sim.ownerId !== ownerId || sim.sessionId !== sessionId) {
+    return res.status(404).json({ error: "Simulation not found" });
+  }
 
   stopSimulation(sim);
   simulations.delete(sim.id);

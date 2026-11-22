@@ -1,4 +1,3 @@
-
 import React, {
   createContext,
   useCallback,
@@ -7,10 +6,9 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useAuth } from "./AuthContext";
 
 const DataContext = createContext(null);
-
-const SESSION_ID = 1;
 const MIN_GRID_SIZE = 10;
 
 const movementDirections = {
@@ -25,28 +23,108 @@ export function useData() {
 }
 
 export function DataProvider({ children }) {
-  const [sessionId] = useState(SESSION_ID);
-  const [devices, setDevices] = useState([]);
+  const { loggedIn, authLoading, currentUser } = useAuth();
+  const userId = currentUser?.id ?? null;
 
+  const [sessions, setSessions] = useState([]);
+  const [selectedSession, setSelectedSession] = useState(null);
+  const sessionId = selectedSession?.userId === userId ? selectedSession.id : null;
+
+  const [devices, setDevices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [movementError, setMovementError] = useState(null);
   const [movingDevices, setMovingDevices] = useState({});
-
   const [boardHeight, setBoardHeight] = useState(null);
   const [boardElement, setBoardElement] = useState(null);
-  const [connectionStatus, setConnectionStatus] = useState("connecting");
+  const [connectionStatus, setConnectionStatus] = useState("disconnected");
 
-  // Fetch the initial device list or reconcile state after reconnecting.
-  const fetchDevices = useCallback(async () => {
-    try {
-      const response = await fetch(`/api/devices?sessionid=${sessionId}`);
+  // Load only the simulation sessions owned by the authenticated user.
+  useEffect(() => {
+    let cancelled = false;
 
-      if (!response.ok) {
-        throw new Error(`Request failed (${response.status})`);
+    setSessions([]);
+    setSelectedSession(null);
+    setDevices([]);
+    setLoading(true);
+    setError(null);
+    setMovementError(null);
+    setMovingDevices({});
+
+    if (authLoading) return () => { cancelled = true; };
+
+    if (!loggedIn || !userId) {
+      setLoading(false);
+      setSessionsLoading(false);
+      setConnectionStatus("disconnected");
+      return () => { cancelled = true; };
+    }
+
+    async function loadSessions() {
+      setSessionsLoading(true);
+      try {
+        const response = await fetch("/api/sessions", {
+          credentials: "include",
+        });
+        const data = await response.json().catch(() => []);
+
+        if (!response.ok) {
+          throw new Error(data.error || `Session request failed (${response.status})`);
+        }
+
+        if (cancelled) return;
+
+        const userSessions = Array.isArray(data) ? data : [];
+        setSessions(userSessions);
+
+        const defaultSession = userSessions.find(
+          (session) => session.name === "Default Session"
+        ) || userSessions[0];
+
+        if (defaultSession) {
+          setSelectedSession({ id: defaultSession.id, userId });
+        } else {
+          setLoading(false);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message);
+          setLoading(false);
+        }
+      } finally {
+        if (!cancelled) setSessionsLoading(false);
       }
+    }
 
-      const data = await response.json();
+    loadSessions();
+    return () => { cancelled = true; };
+  }, [authLoading, loggedIn, userId]);
+
+  const selectSession = useCallback((nextSessionId) => {
+    const session = sessions.find((item) => String(item.id) === String(nextSessionId));
+    if (!session || !userId) return;
+
+    setDevices([]);
+    setLoading(true);
+    setError(null);
+    setMovementError(null);
+    setMovingDevices({});
+    setSelectedSession({ id: session.id, userId });
+  }, [sessions, userId]);
+
+  const fetchDevices = useCallback(async () => {
+    if (authLoading || !loggedIn || !sessionId) return false;
+
+    try {
+      const response = await fetch(`/api/devices?sessionid=${encodeURIComponent(sessionId)}`, {
+        credentials: "include",
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || `Request failed (${response.status})`);
+      }
 
       setDevices(Array.isArray(data) ? data : []);
       setError(null);
@@ -57,10 +135,15 @@ export function DataProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, [sessionId]);
+  }, [authLoading, loggedIn, sessionId]);
 
-  // Establish a persistent WebSocket connection.
+  // Connect to live updates only after the user's own session is selected.
   useEffect(() => {
+    if (authLoading || !loggedIn || !sessionId) {
+      setConnectionStatus("disconnected");
+      return;
+    }
+
     let socket;
     let reconnectTimer;
     let reconnectDelay = 1000;
@@ -68,199 +151,126 @@ export function DataProvider({ children }) {
 
     async function connect() {
       if (disposed) return;
-
       setConnectionStatus("connecting");
 
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const socketUrl = `${protocol}//${window.location.host}/ws`;
-
-      socket = new WebSocket(socketUrl);
+      socket = new WebSocket(`${protocol}//${window.location.host}/ws`);
 
       socket.onopen = () => {
-        if (disposed) {
-          socket.close();
-          return;
-        }
-
+        if (disposed) return socket.close();
         reconnectDelay = 1000;
         setConnectionStatus("connected");
-        setError(null);
       };
 
       socket.onmessage = (event) => {
         try {
           const message = JSON.parse(event.data);
-
-          // Ignore events belonging to a different session.
-          if (Number(message.sessionid) !== sessionId) return;
+          if (Number(message.sessionid) !== Number(sessionId)) return;
 
           if (message.type === "device_moved") {
-            setDevices((current) =>
-              current.map((device) =>
-                device.deviceid === message.deviceid
-                  ? {
-                      ...device,
-                      positionx: message.positionx,
-                      positiony: message.positiony,
-                    }
-                  : device
-              )
-            );
+            setDevices((current) => current.map((device) =>
+              device.deviceid === message.deviceid
+                ? { ...device, positionx: message.positionx, positiony: message.positiony }
+                : device
+            ));
           }
         } catch (err) {
           console.error("Invalid WebSocket message:", err);
         }
       };
 
-      socket.onerror = () => {
-        socket.close();
-      };
-
+      socket.onerror = () => socket.close();
       socket.onclose = () => {
         if (disposed) return;
-
         setConnectionStatus("disconnected");
-
         reconnectTimer = setTimeout(async () => {
           if (disposed) return;
-
-          // Retrieve any changes that happened while disconnected.
           await fetchDevices();
-
           if (!disposed) connect();
         }, reconnectDelay);
-
         reconnectDelay = Math.min(reconnectDelay * 2, 30000);
       };
     }
 
     async function initialize() {
       await fetchDevices();
-
       if (!disposed) connect();
     }
 
     initialize();
-
     return () => {
       disposed = true;
       clearTimeout(reconnectTimer);
-
       if (socket) {
         socket.onclose = null;
         socket.close();
       }
     };
-  }, [fetchDevices, sessionId]);
+  }, [authLoading, loggedIn, sessionId, fetchDevices]);
 
-  // Measure the simulation board to constrain the device panel height.
   useEffect(() => {
     if (!boardElement) return;
-
-    const updateHeight = () => {
-      setBoardHeight(boardElement.getBoundingClientRect().height);
-    };
-
+    const updateHeight = () => setBoardHeight(boardElement.getBoundingClientRect().height);
     const observer = new ResizeObserver(updateHeight);
     observer.observe(boardElement);
     updateHeight();
-
     return () => observer.disconnect();
   }, [boardElement]);
 
-  const setBoardElementRef = useCallback((element) => {
-    setBoardElement(element);
-  }, []);
+  const setBoardElementRef = useCallback((element) => setBoardElement(element), []);
 
   const getPosition = useCallback((device) => ({
     x: Number(device.positionx) || 0,
     y: Number(device.positiony) || 0,
   }), []);
 
-  // Send a movement request to the Manager API.
   const moveDevice = useCallback(async (deviceId, direction) => {
     const device = devices.find((item) => item.deviceid === deviceId);
     const change = movementDirections[direction];
+    if (!device || !device.ismobile || !change || movingDevices[deviceId] || !sessionId) return;
 
-    if (!device || !device.ismobile || !change || movingDevices[deviceId]) {
-      return;
-    }
-
-    const currentX = Number(device.positionx) || 0;
-    const currentY = Number(device.positiony) || 0;
-    const nextX = currentX + change.dx;
-    const nextY = currentY + change.dy;
-
+    const nextX = (Number(device.positionx) || 0) + change.dx;
+    const nextY = (Number(device.positiony) || 0) + change.dy;
     if (nextX < 0 || nextY < 0) return;
 
-    setMovingDevices((current) => ({
-      ...current,
-      [deviceId]: true,
-    }));
-
+    setMovingDevices((current) => ({ ...current, [deviceId]: true }));
     setMovementError(null);
 
     try {
       const response = await fetch(
-        `/api/devices/${encodeURIComponent(deviceId)}/position?sessionid=${sessionId}`,
+        `/api/devices/${encodeURIComponent(deviceId)}/position?sessionid=${encodeURIComponent(sessionId)}`,
         {
           method: "PATCH",
+          credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            positionx: nextX,
-            positiony: nextY,
-          }),
+          body: JSON.stringify({ positionx: nextX, positiony: nextY }),
         }
       );
-
       const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || `Movement failed (${response.status})`);
 
-      if (!response.ok) {
-        throw new Error(result.error || `Movement failed (${response.status})`);
-      }
-
-      // The WebSocket event also updates this state.
-      // This response update ensures the initiating browser is updated too.
-      setDevices((current) =>
-        current.map((item) =>
-          item.deviceid === deviceId
-            ? {
-                ...item,
-                positionx: result.positionx ?? nextX,
-                positiony: result.positiony ?? nextY,
-              }
-            : item
-        )
-      );
+      setDevices((current) => current.map((item) => item.deviceid === deviceId
+        ? { ...item, positionx: result.positionx ?? nextX, positiony: result.positiony ?? nextY }
+        : item
+      ));
     } catch (err) {
       setMovementError(`${device.devicename}: ${err.message}`);
     } finally {
-      setMovingDevices((current) => ({
-        ...current,
-        [deviceId]: false,
-      }));
+      setMovingDevices((current) => ({ ...current, [deviceId]: false }));
     }
   }, [devices, movingDevices, sessionId]);
 
   const gridSize = useMemo(() => {
-    const maxX = devices.reduce(
-      (max, device) => Math.max(max, Number(device.positionx) || 0),
-      MIN_GRID_SIZE - 1
-    );
-
-    const maxY = devices.reduce(
-      (max, device) => Math.max(max, Number(device.positiony) || 0),
-      MIN_GRID_SIZE - 1
-    );
-
-    return {
-      columns: maxX + 1,
-      rows: maxY + 1,
-    };
+    const maxX = devices.reduce((max, device) => Math.max(max, Number(device.positionx) || 0), MIN_GRID_SIZE - 1);
+    const maxY = devices.reduce((max, device) => Math.max(max, Number(device.positiony) || 0), MIN_GRID_SIZE - 1);
+    return { columns: maxX + 1, rows: maxY + 1 };
   }, [devices]);
 
   const value = {
+    sessions,
+    sessionsLoading,
     sessionId,
+    selectSession,
     devices,
     setDevices,
     loading,
@@ -277,9 +287,5 @@ export function DataProvider({ children }) {
     connectionStatus,
   };
 
-  return (
-    <DataContext.Provider value={value}>
-      {children}
-    </DataContext.Provider>
-  );
+  return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
