@@ -1,200 +1,190 @@
+"""Example HTTP device client for the simplified backend.
+
+The client signs in as an application user, registers a device in one of that
+user's sessions, then posts batches of readings over HTTP. No MQTT dependency
+or broker is required.
+"""
+
 import argparse
+import getpass
+import http.cookiejar
 import json
 import random
-import re
 import sys
 import time
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timezone
-from getpass import getpass
-from math import isfinite
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 
-import paho.mqtt.client as paho
-
-DataTypes = ("na", "r", "2d", "i", "s", "b")
 DEFAULT_CONFIG_PATH = Path(__file__).with_name("config.json")
+DATA_TYPES = {"na", "r", "2d", "i", "s", "b"}
 
 
-def generate_unavailable() -> None:
-    return None
+def generate_value(data_type: str):
+    if data_type == "na":
+        return None
+    if data_type == "r":
+        return round(random.uniform(0, 100), 2)
+    if data_type == "2d":
+        return {"x": random.randint(0, 100), "y": random.randint(0, 100)}
+    if data_type == "i":
+        return random.randint(0, 100)
+    if data_type == "s":
+        return random.choice(("idle", "moving", "error"))
+    if data_type == "b":
+        return random.choice((True, False))
+    raise ValueError(f"Unsupported sensor data type: {data_type!r}")
 
 
-def generate_real() -> float:
-    return round(random.uniform(0, 100), 2)
-
-
-def generate_position() -> dict:
-    return {"x": random.randint(0, 100), "y": random.randint(0, 100)}
-
-
-def generate_integer() -> int:
-    return random.randint(0, 100)
-
-
-def generate_string() -> str:
-    return random.choice(("idle", "moving", "error"))
-
-
-def generate_boolean() -> bool:
-    return random.choice((True, False))
-
-
-GENERATORS = {
-    "na": generate_unavailable,
-    "r": generate_real,
-    "2d": generate_position,
-    "i": generate_integer,
-    "s": generate_string,
-    "b": generate_boolean,
-}
-
-@dataclass
-class Sensor:
-    sensor_name: str
-    sensor_read_buffer: Path
-    sensor_data_type: str
-    regex: re.Pattern[str]
-    unit_name: str | None = None
-
-    @property
-    def axis_label(self) -> str:
-        return self.unit_name or self.sensor_data_type
-
-    @classmethod
-    def from_config(cls, config: dict, config_directory: Path) -> "Sensor":
-        name = config["sensorname"]
-        data_type = config["unit"]
-        if data_type not in DataTypes:
-            raise ValueError(f"Unsupported data type for {name}: {data_type!r}")
-
-        try:
-            regex = re.compile(config["regex"])
-        except re.error as error:
-            raise ValueError(f"Invalid regex for {name}: {error}") from error
-
-        return cls(
-            sensor_name=name,
-            sensor_read_buffer=config_directory / config["readbuffer"],
-            sensor_data_type=data_type,
-            regex=regex,
-            unit_name=config.get("unitname"),
-        )
-
-
-@dataclass
-class Device:
-    device_name: str
-    device_id: str
-    update_interval_seconds: float
-    sensors: list[Sensor]
-
-    @classmethod
-    def from_config(cls, config: dict, config_directory: Path) -> "Device":
-        interval = config["updateintervalseconds"]
-        if type(interval) not in (int, float) or not isfinite(interval) or interval <= 0:
-            raise ValueError("updateintervalseconds must be a positive number")
-
-        return cls(
-            device_name=config["devicename"],
-            device_id=config["deviceid"],
-            update_interval_seconds=interval,
-            sensors=[
-                Sensor.from_config(sensor, config_directory)
-                for sensor in config["sensors"]
-            ],
-        )
-
-
-def parseConfig(path: str | Path = DEFAULT_CONFIG_PATH) -> Device:
+def load_config(path: str | Path) -> dict:
     config_path = Path(path).resolve()
     with config_path.open(encoding="utf-8") as config_file:
         config = json.load(config_file)
-    return Device.from_config(config, config_path.parent)
 
-def attemptAuthentication(
-    device: Device, registration_url: str, username: str, password: str
-) -> dict | None:
-    payload = {
-        "deviceid": device.device_id,
-        "devicename": device.device_name,
-        "username": username,
-        "password": password,
-        "updateintervalseconds": device.update_interval_seconds,
-        "sensors": [
-            {"sensorname": sensor.sensor_name, "unit": sensor.sensor_data_type,
-             "unitname": sensor.unit_name}
-            for sensor in device.sensors
-        ],
-    }
-    request = Request(
-        registration_url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=5) as response:
-            return json.load(response)["mqtt"]
-    except HTTPError as error:
-        print(f"Registration failed (HTTP {error.code}).", file=sys.stderr)
-    except (URLError, TimeoutError) as error:
-        print(f"Could not reach the registration endpoint: {error}", file=sys.stderr)
-    except (ValueError, KeyError, TypeError):
-        print("Registration response did not include MQTT details.", file=sys.stderr)
-    return None
+    if not isinstance(config, dict):
+        raise ValueError("Device config must be a JSON object")
+    if not isinstance(config.get("deviceid"), str) or not config["deviceid"].strip():
+        raise ValueError("deviceid is required")
+    if not isinstance(config.get("devicename"), str) or not config["devicename"].strip():
+        raise ValueError("devicename is required")
+    interval = config.get("updateintervalseconds")
+    if isinstance(interval, bool) or not isinstance(interval, (int, float)) or interval < 0.1:
+        raise ValueError("updateintervalseconds must be at least 0.1 seconds")
+
+    sensors = config.get("sensors")
+    if not isinstance(sensors, list) or not sensors:
+        raise ValueError("At least one sensor is required")
+    names = set()
+    for sensor in sensors:
+        if not isinstance(sensor, dict) or not isinstance(sensor.get("sensorname"), str):
+            raise ValueError("Every sensor requires a sensorname")
+        name = sensor["sensorname"].strip()
+        if not name or name in names:
+            raise ValueError("Sensor names must be non-empty and unique")
+        if sensor.get("unit") not in DATA_TYPES:
+            raise ValueError(f"Unsupported data type for {name}")
+        names.add(name)
+        sensor["sensorname"] = name
+
+    config["devicename"] = config["devicename"].strip()
+    config["deviceid"] = config["deviceid"].strip()
+    config["sensors"] = sensors
+    return config
 
 
-def publishReadings(device: Device, mqtt: dict, count: int | None) -> None:
-    endpoint = urlparse(mqtt["endpoint"])
-    client = paho.Client(paho.CallbackAPIVersion.VERSION2, protocol=paho.MQTTv5)
-    client.connect(endpoint.hostname or "localhost", endpoint.port or 1883)
-    client.loop_start()
-    sent = 0
-    try:
-        while count is None or sent < count:
-            for sensor in device.sensors:
-                reading = {
-                    "sensorname": sensor.sensor_name,
-                    "event_id": str(uuid.uuid4()),
-                    "recorded_at": datetime.now(timezone.utc).isoformat(),
-                    "value": GENERATORS[sensor.sensor_data_type](),
-                }
-                client.publish(mqtt["topic"], json.dumps(reading), qos=mqtt["qos"]).wait_for_publish(5)
-                print(f"{sensor.sensor_name}: {reading['value']}")
-            sent += 1
-            time.sleep(device.update_interval_seconds)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        client.loop_stop()
-        client.disconnect()
+class ApiClient:
+    def __init__(self, base_url: str):
+        self.base_url = base_url.rstrip("/")
+        cookie_jar = http.cookiejar.CookieJar()
+        self.opener = build_opener(HTTPCookieProcessor(cookie_jar))
+
+    def request(self, method: str, path: str, payload: dict | None = None):
+        body = None if payload is None else json.dumps(payload).encode("utf-8")
+        request = Request(
+            f"{self.base_url}{path}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method=method,
+        )
+        try:
+            with self.opener.open(request, timeout=15) as response:
+                if response.status == 204:
+                    return None
+                text = response.read().decode("utf-8")
+                return json.loads(text) if text else {}
+        except HTTPError as error:
+            try:
+                detail = json.loads(error.read().decode("utf-8")).get("error")
+            except (ValueError, AttributeError):
+                detail = None
+            raise RuntimeError(detail or f"HTTP request failed ({error.code})") from error
+        except (URLError, TimeoutError) as error:
+            raise RuntimeError(f"Could not reach the API: {error}") from error
+
+
+def authenticate(api: ApiClient, username: str, password: str) -> None:
+    api.request("POST", "/api/auth/login", {"username": username, "password": password})
+
+
+def choose_session(api: ApiClient, requested_id: int | None) -> int:
+    sessions = api.request("GET", "/api/sessions")
+    if not isinstance(sessions, list) or not sessions:
+        raise RuntimeError("No simulation sessions are available for this user")
+    if requested_id is not None:
+        if not any(int(session["id"]) == requested_id for session in sessions):
+            raise RuntimeError("The requested session does not belong to this user")
+        return requested_id
+    default = next((session for session in sessions if session.get("name") == "Default Session"), sessions[0])
+    return int(default["id"])
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Register a device and publish sample readings.")
-    parser.add_argument(
-        "--registration-url", default="http://localhost:8080/api/registerclient"
-    )
+    parser = argparse.ArgumentParser(description="Register a device and send HTTP sensor readings.")
+    parser.add_argument("--api-url", default="http://localhost:8080", help="Frontend/Nginx base URL")
     parser.add_argument("--config", default=DEFAULT_CONFIG_PATH)
     parser.add_argument("--username")
     parser.add_argument("--password")
-    parser.add_argument("--count", type=int, help="Rounds of readings to send (default: forever)")
+    parser.add_argument("--session-id", type=int)
+    parser.add_argument("--count", type=int, help="Number of reading batches (default: run until stopped)")
     args = parser.parse_args()
 
-    device = parseConfig(args.config)
-    username = args.username or input("Username: ").strip()
-    password = args.password or getpass("Password: ")
-    mqtt = attemptAuthentication(device, args.registration_url, username, password)
-    if not mqtt:
-        return 1
-    print(f"MQTT endpoint: {mqtt['endpoint']} ({mqtt['topic']})")
+    if args.count is not None and args.count < 1:
+        parser.error("--count must be at least 1")
 
-    publishReadings(device, mqtt, args.count)
+    try:
+        config = load_config(args.config)
+        username = args.username or input("Username: ").strip()
+        password = args.password or getpass.getpass("Password: ")
+        api = ApiClient(args.api_url)
+        authenticate(api, username, password)
+        session_id = choose_session(api, args.session_id)
+
+        registration = {
+            "sessionid": session_id,
+            "deviceid": config["deviceid"],
+            "devicename": config["devicename"],
+            "updateintervalseconds": float(config["updateintervalseconds"]),
+            "ismobile": bool(config.get("ismobile", False)),
+            "positionx": int(config.get("positionx", 0)),
+            "positiony": int(config.get("positiony", 0)),
+            "sensors": [
+                {
+                    "sensorname": sensor["sensorname"],
+                    "unit": sensor["unit"],
+                    "unitname": sensor.get("unitname"),
+                }
+                for sensor in config["sensors"]
+            ],
+        }
+        api.request("POST", "/api/devices/register", registration)
+        print(f"Registered {config['deviceid']} in session {session_id}.")
+
+        rounds = 0
+        endpoint = f"/api/devices/{config['deviceid']}/readings?{urlencode({'sessionid': session_id})}"
+        while args.count is None or rounds < args.count:
+            readings = [
+                {
+                    "sensorname": sensor["sensorname"],
+                    "event_id": str(uuid.uuid4()),
+                    "recorded_at": datetime.now(timezone.utc).isoformat(),
+                    "value": generate_value(sensor["unit"]),
+                }
+                for sensor in config["sensors"]
+            ]
+            result = api.request("POST", endpoint, {"readings": readings})
+            rounds += 1
+            print(f"Batch {rounds}: sent {result.get('inserted', 0)} reading(s).")
+            if args.count is None or rounds < args.count:
+                time.sleep(float(config["updateintervalseconds"]))
+
+    except (OSError, ValueError, RuntimeError, KeyError) as error:
+        print(f"Device client error: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Stopped.")
     return 0
 
 

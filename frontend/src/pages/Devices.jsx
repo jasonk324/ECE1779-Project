@@ -1,7 +1,7 @@
 
 import { useNavigate } from "react-router-dom";
 import { useData } from "../context/DataContext";
-import { formatTime } from "../lib/api";
+import { formatTime } from "../lib/format";
 
 function lastSeen(device) {
   const times = (device.sensors || [])
@@ -12,7 +12,7 @@ function lastSeen(device) {
   return times.at(-1);
 }
 
-function AllDevices() {
+export function Devices() {
   const navigate = useNavigate();
   const { devices, loading, error, connectionStatus } = useData();
 
@@ -134,5 +134,3 @@ function AllDevices() {
     </main>
   );
 }
-
-export { AllDevices };

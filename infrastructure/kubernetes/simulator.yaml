@@ -1,5 +1,4 @@
-# Runs virtual devices from UI-submitted configs. Keep at 1 replica: running simulations live in memory,
-# so multiple replicas would each only know about their own.
+# Keep one replica: active simulations are held in this process's memory.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -16,24 +15,56 @@ spec:
     spec:
       containers:
         - name: simulator
-          image: registry.example.com/ece1779-api:1.0
+          image: ece1779-api:2.0
+          imagePullPolicy: IfNotPresent
           command: ["node"]
-          args: ["src/servers/simulator.js"]
+          args: ["src/simulator.js"]
           env:
+            - name: PORT
+              value: "4000"
             - name: API_URL
               value: http://api:3000
-            - name: MQTT_URL
-              value: mqtt://mqtt:1883
+            - name: SIMULATOR_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: simulator-service-token
+                  key: token
+            - name: MAX_COPIES
+              value: "2000"
+            - name: REGISTRATION_CONCURRENCY
+              value: "10"
           ports:
-            - containerPort: 4000
+            - name: http
+              containerPort: 4000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: simulator
 spec:
+  type: ClusterIP
   selector:
     app: simulator
   ports:
-    - port: 4000
-      targetPort: 4000
+    - name: http
+      port: 4000
+      targetPort: http

@@ -4,14 +4,14 @@ import { NavLink, useNavigate } from "react-router-dom";
 import UofT from "../assets/UofT.png";
 import { useAuth } from "../context/AuthContext";
 
-const Navigation = () => {
+const Navbar = () => {
   const { logout, currentUser } = useAuth();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
     try {
       await logout();
-      navigate("/Login", { replace: true });
+      navigate("/login", { replace: true });
     } catch (error) {
       console.error("Logout failed:", error);
     }
@@ -38,7 +38,7 @@ const Navigation = () => {
 
       <div className="flex flex-wrap items-center gap-2">
         <NavLink
-          to="/Home"
+          to="/home"
           className={({ isActive }) =>
             `rounded border px-4 py-2 font-semibold transition-colors ${
               isActive
@@ -51,7 +51,7 @@ const Navigation = () => {
         </NavLink>
 
         <NavLink
-          to="/AllDevices"
+          to="/devices"
           className={({ isActive }) =>
             `rounded border px-4 py-2 font-semibold transition-colors ${
               isActive
@@ -64,7 +64,7 @@ const Navigation = () => {
         </NavLink>
 
         <NavLink
-          to="/Simulate"
+          to="/create_device"
           className={({ isActive }) =>
             `rounded border px-4 py-2 font-semibold transition-colors ${
               isActive
@@ -93,4 +93,4 @@ const Navigation = () => {
   );
 };
 
-export default Navigation;
+export default Navbar;

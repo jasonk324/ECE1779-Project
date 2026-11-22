@@ -3,6 +3,7 @@ kind: Deployment
 metadata:
   name: api
 spec:
+  replicas: 1
   selector:
     matchLabels:
       app: api
@@ -13,27 +14,57 @@ spec:
     spec:
       containers:
         - name: api
-          image: registry.example.com/ece1779-api:1.0
+          image: ece1779-api:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["node"]
+          args: ["src/manager.js"]
           env:
-            - name: MQTT_URL
-              value: mqtt://mqtt:1883
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: "3000"
             - name: SIMULATOR_URL
               value: http://simulator:4000
+            - name: SIMULATOR_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: simulator-service-token
+                  key: token
           envFrom:
             - secretRef:
                 name: postgres-connection
-            - configMapRef:
-                name: mqtt-client-endpoint
           ports:
-            - containerPort: 3000
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: api
 spec:
+  type: ClusterIP
   selector:
     app: api
   ports:
-    - port: 3000
-      targetPort: 3000
+    - name: http
+      port: 3000
+      targetPort: http

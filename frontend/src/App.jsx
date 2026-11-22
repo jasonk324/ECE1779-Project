@@ -3,27 +3,19 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
-import { Device } from "./pages/device";
-import { AllDevices } from "./pages/alldevices";
-import { Simulate } from "./pages/simulate";
+import { Device } from "./pages/Device";
+import { Devices } from "./pages/Devices";
+import { CreateDevice } from "./pages/CreateDevice";
 
-import Navigation from "./components/Navigation";
+import Navbar from "./components/Navbar";
 import { useAuth } from "./context/AuthContext";
 
 function MainLayout({ children }) {
   return (
     <>
-      <Navigation />
+      <Navbar />
       <main className="flex-1">{children}</main>
     </>
-  );
-}
-
-function AuthLoading() {
-  return (
-    <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">
-      Checking your session...
-    </div>
   );
 }
 
@@ -31,9 +23,9 @@ function PrivateRoute({ children }) {
   const { loggedIn, authLoading } = useAuth();
   const location = useLocation();
 
-  if (authLoading) return <AuthLoading />;
+  if (authLoading) return <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">Checking your session...</div>;
   if (!loggedIn) {
-    return <Navigate to="/Login" replace state={{ from: location }} />;
+    return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
   return <MainLayout>{children}</MainLayout>;
@@ -42,8 +34,8 @@ function PrivateRoute({ children }) {
 function GuestRoute({ children }) {
   const { loggedIn, authLoading } = useAuth();
 
-  if (authLoading) return <AuthLoading />;
-  if (loggedIn) return <Navigate to="/Home" replace />;
+  if (authLoading) return <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">Checking your session...</div>;
+  if (loggedIn) return <Navigate to="/home" replace />;
 
   return <div className="flex-1" item-center>{children}</div>;
 }
@@ -51,8 +43,8 @@ function GuestRoute({ children }) {
 function RootRedirect() {
   const { loggedIn, authLoading } = useAuth();
 
-  if (authLoading) return <AuthLoading />;
-  return <Navigate to={loggedIn ? "/Home" : "/Login"} replace />;
+  if (authLoading) return <div className="flex flex-1 items-center justify-center p-8 text-sm text-slate-500">Checking your session...</div>;
+  return <Navigate to={loggedIn ? "/home" : "/login"} replace />;
 }
 
 export default function App() {
@@ -61,12 +53,12 @@ export default function App() {
       <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
         <Routes>
           <Route path="/" element={<RootRedirect />} />
-          <Route path="/Login" element={<GuestRoute><Login /></GuestRoute>} />
-          <Route path="/Register" element={<GuestRoute><Register /></GuestRoute>} />
-          <Route path="/Home" element={<PrivateRoute><Home /></PrivateRoute>} />
-          <Route path="/Device/:deviceId" element={<PrivateRoute><Device /></PrivateRoute>} />
-          <Route path="/AllDevices" element={<PrivateRoute><AllDevices /></PrivateRoute>} />
-          <Route path="/Simulate" element={<PrivateRoute><Simulate /></PrivateRoute>} />
+          <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
+          <Route path="/register" element={<GuestRoute><Register /></GuestRoute>} />
+          <Route path="/home" element={<PrivateRoute><Home /></PrivateRoute>} />
+          <Route path="/device/:deviceId" element={<PrivateRoute><Device /></PrivateRoute>} />
+          <Route path="/devices" element={<PrivateRoute><Devices /></PrivateRoute>} />
+          <Route path="/create_device" element={<PrivateRoute><CreateDevice /></PrivateRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>

@@ -1,9 +1,9 @@
 
 import { useNavigate } from "react-router-dom";
 import { useData } from "../context/DataContext";
-import { Home_Device } from "./home_device";
+import { HomeDeviceWidget } from "./HomeDeviceWidget";
 
-export function Device_Grid() {
+export function DeviceGrid() {
   const navigate = useNavigate();
 
   const {
@@ -78,7 +78,7 @@ export function Device_Grid() {
         ) : devices.length > 0 ? (
           <div className="grid grid-cols-2 gap-3">
             {devices.map((device) => (
-              <Home_Device
+              <HomeDeviceWidget
                 key={device.deviceid}
                 device={device}
                 onOpen={() => openDevice(device.deviceid)}

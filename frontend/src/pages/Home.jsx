@@ -1,7 +1,7 @@
 
 import { useData } from "../context/DataContext";
-import { Simulated_Env } from "../components/simulated_env";
-import { Device_Grid } from "../components/device_grid";
+import { HomeEnv } from "../components/HomeEnv";
+import { DeviceGrid } from "../components/DeviceGrid";
 
 function Home() {
   const { sessionId, devices } = useData();
@@ -28,8 +28,8 @@ function Home() {
 
       {/* Simulation board and device information */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(360px,1fr)]">
-        <Simulated_Env />
-        <Device_Grid />
+        <HomeEnv />
+        <DeviceGrid />
       </div>
     </main>
   );

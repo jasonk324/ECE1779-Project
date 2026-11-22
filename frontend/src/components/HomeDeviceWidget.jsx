@@ -1,6 +1,6 @@
 
 import { useData } from "../context/DataContext";
-import { formatValue, formatTime } from "../lib/api";
+import { formatValue, formatTime } from "../lib/format";
 
 const directions = [
   { key: "up", label: "Up", symbol: "↑" },
@@ -9,7 +9,7 @@ const directions = [
   { key: "right", label: "Right", symbol: "→" },
 ];
 
-export function Home_Device({ device, onOpen }) {
+export function HomeDeviceWidget({ device, onOpen }) {
   const { moveDevice, movingDevices, getPosition } = useData();
 
   const position = getPosition(device);

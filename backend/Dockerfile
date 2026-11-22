@@ -1,10 +1,14 @@
 FROM node:24-alpine
-WORKDIR /app/services
 
-COPY services/package.json ./
+WORKDIR /app/backend
+
+COPY backend/package.json ./package.json
 RUN npm install --omit=dev --no-audit --no-fund
 
-COPY services/src ./src
-COPY services/common ./common
-EXPOSE 3000
-CMD ["node", "src/servers/manager.js"]
+COPY backend/src ./src
+COPY backend/db ./db
+
+ENV NODE_ENV=production
+EXPOSE 3000 4000
+
+CMD ["node", "src/manager.js"]

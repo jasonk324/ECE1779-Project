@@ -1,0 +1,150 @@
+import express from "express";
+import cors from "cors";
+import http from "node:http";
+import { WebSocketServer } from "ws";
+import pool from "./db/pool.js";
+import { AUTH_COOKIE, createRequireAuth, getCookie, hashToken } from "./middleware/auth.js";
+import { createAuthRouter } from "./routes/auth.js";
+import { createSessionsRouter } from "./routes/sessions.js";
+import { createDevicesRouter } from "./routes/devices.js";
+import { createInternalRouter } from "./routes/internal.js";
+import { createSimulationsRouter } from "./routes/simulations.js";
+
+const app = express();
+const server = http.createServer(app);
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const port = Number(process.env.PORT || 3000);
+const allowedOrigins = (process.env.ALLOWED_ORIGINS ||
+  "http://localhost:8080,http://localhost:5173,http://localhost:3000")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const requireAuth = createRequireAuth(pool);
+
+app.disable("x-powered-by");
+app.use(cors({ origin: true, credentials: true }));
+app.use(express.json({ limit: "256kb" }));
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+  req.body ??= {};
+
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) &&
+      (!req.body || typeof req.body !== "object" || Array.isArray(req.body))) {
+    return res.status(400).json({ error: "A JSON object body is required" });
+  }
+
+  const origin = req.headers.origin;
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  const forwardedHost = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  const requestOrigin = forwardedHost
+    ? `${forwardedProto || (req.socket.encrypted ? "https" : "http")}://${forwardedHost}`
+    : null;
+  if (origin && !allowedOrigins.includes(origin) && origin !== requestOrigin) {
+    return res.status(403).json({ error: "Origin not allowed" });
+  }
+  next();
+});
+
+// Lightweight endpoint retained for compatibility with existing local checks.
+app.get("/api/click", (_req, res) => res.json({ message: "Hello from the API" }));
+
+app.get("/health", async (_req, res) => {
+  await pool.query("SELECT 1");
+  res.json({ status: "ok" });
+});
+
+function broadcastToUser(userId, message) {
+  if (!Number.isSafeInteger(Number(userId))) return;
+  const serialized = JSON.stringify(message);
+  for (const socket of sockets.clients) {
+    if (socket.readyState === 1 && socket.userId === Number(userId)) {
+      try {
+        socket.send(serialized);
+      } catch {
+        socket.terminate();
+      }
+    }
+  }
+}
+
+app.use("/api/auth", createAuthRouter({ pool, requireAuth }));
+app.use("/api/sessions", createSessionsRouter({ pool, requireAuth }));
+app.use("/api/devices", createDevicesRouter({ pool, requireAuth, broadcastToUser }));
+app.use("/api", createInternalRouter({ pool, broadcastToUser }));
+app.use("/api/simulations", createSimulationsRouter({ pool, requireAuth }));
+
+// WebSocket authentication uses the same HTTP-only sid cookie as the REST API.
+// Connections are associated with a user so events never cross user boundaries.
+server.on("upgrade", async (request, socket, head) => {
+  const pathname = new URL(request.url || "/", "http://localhost").pathname;
+  if (pathname !== "/ws") {
+    socket.destroy();
+    return;
+  }
+
+  const token = getCookie(request, AUTH_COOKIE);
+  const origin = request.headers.origin;
+  const forwardedProto = String(request.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  const forwardedHost = String(request.headers["x-forwarded-host"] || request.headers.host || "").split(",")[0].trim();
+  const requestOrigin = forwardedHost
+    ? `${forwardedProto || (request.socket.encrypted ? "https" : "http")}://${forwardedHost}`
+    : null;
+  if (origin && !allowedOrigins.includes(origin) && origin !== requestOrigin) {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  if (!token) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  try {
+    const { rows: [session] } = await pool.query(
+      `SELECT user_id
+       FROM auth_sessions
+       WHERE token_hash = $1 AND expires_at > NOW()`,
+      [hashToken(token)]
+    );
+
+    if (!session) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
+    sockets.handleUpgrade(request, socket, head, (webSocket) => {
+      webSocket.userId = Number(session.user_id);
+      sockets.emit("connection", webSocket, request);
+    });
+  } catch (error) {
+    console.error("WebSocket authentication failed:", error.message);
+    socket.destroy();
+  }
+});
+
+app.use((_req, res) => res.status(404).json({ error: "Route not found" }));
+app.use((error, _req, res, _next) => {
+  console.error("Unhandled API error:", error.message);
+  if (res.headersSent) return;
+  res.status(500).json({ error: "Server error" });
+});
+
+await pool.query("SELECT 1");
+server.listen(port, () => console.log(`Manager listening on port ${port}`));
+
+async function shutdown(signal) {
+  console.log(`${signal} received; shutting down manager`);
+  for (const socket of sockets.clients) socket.close(1001, "Server shutting down");
+  server.close(async () => {
+    await pool.end();
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));

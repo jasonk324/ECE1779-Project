@@ -1,32 +1,36 @@
-
-import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { useData } from "../context/DataContext";
-import { usePolling } from "../lib/api";
-import { Device_Template } from "./device_template";
+import { formatTime, formatValue } from "../lib/format";
 
-function Device() {
-  const { deviceId } = useParams();
+export function Device({ deviceId }) {
   const navigate = useNavigate();
-  const [sensor, setSensor] = useState("");
+  const {
+    devices,
+    setActiveDeviceId,
+    selectedSensor,
+    setSelectedSensor,
+    deviceReadings,
+    deviceReadingsError,
+  } = useData();
 
-  const { devices, sessionId } = useData();
+  useEffect(() => {
+    setActiveDeviceId(deviceId);
+    return () => setActiveDeviceId(null);
+  }, [deviceId, setActiveDeviceId]);
 
-  const device = devices.find(
-    (candidate) => candidate.deviceid === deviceId
-  );
+  const device = devices.find((candidate) => candidate.deviceid === deviceId);
+  const sensors = device?.sensors ?? [];
+  const sensorInfo = Object.fromEntries(sensors.map((sensor) => [sensor.sensorname, sensor]));
 
-  const params = new URLSearchParams({
-    sessionid: String(sessionId),
-    limit: "50",
-    ...(sensor && { sensor }),
-  });
-
-  const url = deviceId
-    ? `/api/devices/${encodeURIComponent(deviceId)}/readings?${params}`
-    : null;
-
-  const { data: readings, error } = usePolling(url, 2000);
+  if (!deviceId) {
+    return (
+      <main className="page">
+        <h1>Device</h1>
+        <p className="muted">Pick a device from Home or All Devices.</p>
+      </main>
+    );
+  }
 
   return (
     <>
@@ -41,16 +45,54 @@ function Device() {
         </button>
       </div>
 
-      <Device_Template
-        deviceId={deviceId}
-        device={device}
-        readings={readings}
-        error={error}
-        sensor={sensor}
-        setSensor={setSensor}
-      />
+      <main className="page">
+        <h1>{device?.devicename ?? deviceId}</h1>
+        <p className="muted">
+          <code>{deviceId}</code> · latest 50 readings · refreshes every 2s
+        </p>
+
+        <label className="inline-flex items-center gap-2">
+          Sensor
+          <select value={selectedSensor} onChange={(event) => setSelectedSensor(event.target.value)}>
+            <option value="">All sensors</option>
+            {sensors.map((sensor) => (
+              <option key={sensor.sensorname} value={sensor.sensorname}>
+                {sensor.sensorname}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {deviceReadingsError && <p className="error">Can't load readings: {deviceReadingsError}</p>}
+        {deviceReadings === null && !deviceReadingsError && <p className="muted">Loading readings…</p>}
+        {deviceReadings?.length === 0 && <p className="muted">No readings recorded yet.</p>}
+
+        {deviceReadings?.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="table">
+              <thead>
+                <tr><th>Time</th><th>Sensor</th><th>Value</th><th>Event ID</th></tr>
+              </thead>
+              <tbody>
+                {deviceReadings.map((reading) => {
+                  const info = sensorInfo[reading.sensorname];
+                  return (
+                    <tr key={reading.event_id}>
+                      <td>{formatTime(reading.recorded_at)}</td>
+                      <td>{reading.sensorname}</td>
+                      <td>
+                        {formatValue(reading.value, info?.unit)}
+                        {info?.unitname && reading.value != null ? ` ${info.unitname}` : ""}
+                      </td>
+                      <td className="muted"><code>{String(reading.event_id ?? "").slice(0, 8)}</code></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
     </>
   );
 }
-
-export { Device };

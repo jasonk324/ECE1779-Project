@@ -5,6 +5,7 @@ metadata:
   labels:
     app: ui
 spec:
+  replicas: 1
   selector:
     matchLabels:
       app: ui
@@ -14,10 +15,28 @@ spec:
         app: ui
     spec:
       containers:
-        - name: my-container
-          image: nginx:latest
+        - name: ui
+          image: ece1779-ui:2.0
+          imagePullPolicy: IfNotPresent
           ports:
-            - containerPort: 80
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
 ---
-apiVersion: apps/v1
-kind: service
+apiVersion: v1
+kind: Service
+metadata:
+  name: ui
+spec:
+  type: LoadBalancer
+  selector:
+    app: ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

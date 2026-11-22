@@ -1,0 +1,317 @@
+// Independent simulation service: it represents hypothetical devices and sends
+// their readings to manager.js over HTTP. It does not connect to PostgreSQL.
+import { randomUUID } from "node:crypto";
+import express from "express";
+
+const app = express();
+const port = Number(process.env.PORT || 4000);
+const apiUrl = (process.env.API_URL || "http://api:3000").replace(/\/$/, "");
+const simulatorServiceToken = process.env.SIMULATOR_SERVICE_TOKEN ||
+  "local-simulator-service-token";
+const maxCopies = Number(process.env.MAX_COPIES || 2000);
+const registrationConcurrency = Number(process.env.REGISTRATION_CONCURRENCY || 10);
+const sensorTypes = new Set(["na", "r", "2d", "i", "s", "b"]);
+
+app.use(express.json({ limit: "64kb" }));
+
+const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+const generators = {
+  na: () => null,
+  r: () => Math.round(Math.random() * 10000) / 100,
+  "2d": () => ({ x: randomInt(0, 100), y: randomInt(0, 100) }),
+  i: () => randomInt(0, 100),
+  s: () => ["idle", "moving", "error"][randomInt(0, 2)],
+  b: () => Math.random() < 0.5,
+};
+
+const simulations = new Map();
+const deviceIdPattern = /^[a-zA-Z0-9_-]{1,100}$/;
+
+function parseRequest(body = {}) {
+  const { ownerid, sessionid, config, copies = 1 } = body;
+
+  if (!Number.isSafeInteger(ownerid) || ownerid <= 0 ||
+      !Number.isSafeInteger(sessionid) || sessionid <= 0) {
+    return { error: "A valid owner and simulation session are required" };
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    return { error: "A device config is required" };
+  }
+
+  const {
+    deviceid,
+    devicename,
+    ismobile,
+    positionx,
+    positiony,
+    updateintervalseconds,
+    sensors,
+  } = config;
+
+  if (typeof deviceid !== "string" || !deviceIdPattern.test(deviceid)) {
+    return { error: "Device ID must be 1-100 letters, digits, '-' or '_'" };
+  }
+  if (typeof devicename !== "string" || !devicename.trim()) {
+    return { error: "Device name is required" };
+  }
+  if (typeof ismobile !== "boolean") {
+    return { error: "Device type must be either static or mobile" };
+  }
+  if (!Number.isSafeInteger(positionx) || positionx < 0) {
+    return { error: "X position must be a non-negative integer" };
+  }
+  if (!Number.isSafeInteger(positiony) || positiony < 0) {
+    return { error: "Y position must be a non-negative integer" };
+  }
+  if (!Number.isFinite(updateintervalseconds) || updateintervalseconds < 0.1) {
+    return { error: "Update interval must be at least 0.1 seconds" };
+  }
+  if (!Array.isArray(sensors) || sensors.length === 0) {
+    return { error: "At least one sensor is required" };
+  }
+
+  for (const sensor of sensors) {
+    if (!sensor || typeof sensor.sensorname !== "string" || !sensor.sensorname.trim()) {
+      return { error: "Every sensor needs a name" };
+    }
+    if (!sensorTypes.has(sensor.unit)) {
+      return { error: `Unknown sensor type for ${sensor.sensorname}` };
+    }
+    if (sensor.unitname != null && typeof sensor.unitname !== "string") {
+      return { error: `Invalid unit name for ${sensor.sensorname}` };
+    }
+  }
+  if (new Set(sensors.map((sensor) => sensor.sensorname.trim())).size !== sensors.length) {
+    return { error: "Sensor names must be unique" };
+  }
+  if (!Number.isInteger(copies) || copies < 1 || copies > maxCopies) {
+    return { error: `Copies must be between 1 and ${maxCopies}` };
+  }
+
+  const deviceIds = copies === 1
+    ? [deviceid]
+    : Array.from({ length: copies }, (_, index) => `${deviceid}-${index + 1}`);
+  if (!deviceIds.every((id) => deviceIdPattern.test(id))) {
+    return { error: "Device ID is too long for that many copies" };
+  }
+
+  for (const simulation of simulations.values()) {
+    if (simulation.sessionId === sessionid &&
+        simulation.deviceIds.some((id) => deviceIds.includes(id))) {
+      return { error: `A simulation is already running device ${simulation.config.deviceid}` };
+    }
+  }
+
+  return {
+    ownerId: ownerid,
+    sessionId: sessionid,
+    deviceIds,
+    config: {
+      deviceid,
+      devicename: devicename.trim(),
+      ismobile,
+      positionx,
+      positiony,
+      updateintervalseconds,
+      sensors: sensors.map(({ sensorname, unit, unitname }) => ({
+        sensorname: sensorname.trim(),
+        unit,
+        unitname: unitname?.trim() || null,
+      })),
+    },
+  };
+}
+
+async function managerRequest(path, options = {}) {
+  const response = await fetch(`${apiUrl}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      "x-simulator-token": simulatorServiceToken,
+      ...options.headers,
+    },
+    signal: options.signal || AbortSignal.timeout(15000),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(body.error || `Manager request failed (${response.status})`);
+  }
+  return body;
+}
+
+async function registerDevice(simulation, deviceId, index) {
+  return managerRequest("/api/registerclient", {
+    method: "POST",
+    body: JSON.stringify({
+      ...simulation.config,
+      ownerid: simulation.ownerId,
+      sessionid: simulation.sessionId,
+      deviceid: deviceId,
+      devicename: simulation.deviceIds.length === 1
+        ? simulation.config.devicename
+        : `${simulation.config.devicename} #${index + 1}`,
+    }),
+  });
+}
+
+async function sendReadings(simulation, deviceId) {
+  const readings = simulation.config.sensors.map((sensor) => ({
+    sensorname: sensor.sensorname,
+    event_id: randomUUID(),
+    recorded_at: new Date().toISOString(),
+    value: generators[sensor.unit](),
+  }));
+
+  await managerRequest(`/api/internal/devices/${encodeURIComponent(deviceId)}/readings`, {
+    method: "POST",
+    body: JSON.stringify({ sessionid: simulation.sessionId, readings }),
+    signal: AbortSignal.timeout(10000),
+  });
+  simulation.sent += readings.length;
+}
+
+function runDevice(simulation, deviceId) {
+  const device = { timers: [] };
+  simulation.devices.push(device);
+  const intervalMs = simulation.config.updateintervalseconds * 1000;
+
+  const publishAndSchedule = async () => {
+    if (simulation.stopped) return;
+    try {
+      await sendReadings(simulation, deviceId);
+    } catch (error) {
+      simulation.failed += simulation.config.sensors.length;
+      simulation.lastError = `${deviceId}: ${error.message}`;
+    }
+
+    if (!simulation.stopped) {
+      device.timers.push(setTimeout(publishAndSchedule, intervalMs));
+    }
+  };
+
+  // Stagger first readings to avoid a burst when many devices start together.
+  device.timers.push(setTimeout(publishAndSchedule, Math.random() * intervalMs));
+}
+
+async function startSimulation(simulation) {
+  let next = 0;
+
+  async function registrationWorker() {
+    while (!simulation.stopped && next < simulation.deviceIds.length) {
+      const index = next++;
+      const deviceId = simulation.deviceIds[index];
+      try {
+        await registerDevice(simulation, deviceId, index);
+        if (simulation.stopped) return;
+        runDevice(simulation, deviceId);
+        simulation.registered += 1;
+      } catch (error) {
+        simulation.failedRegistrations += 1;
+        simulation.lastError = `${deviceId}: ${error.message}`;
+      }
+    }
+  }
+
+  const workers = Math.min(registrationConcurrency, simulation.deviceIds.length);
+  await Promise.all(Array.from({ length: workers }, registrationWorker));
+}
+
+function stopSimulation(simulation) {
+  simulation.stopped = true;
+  for (const device of simulation.devices) {
+    device.timers.forEach(clearTimeout);
+  }
+  simulation.devices = [];
+}
+
+function summarize(simulation) {
+  const pending = simulation.deviceIds.length - simulation.registered - simulation.failedRegistrations;
+  const status = simulation.stopped ? "stopped"
+    : pending > 0 ? "starting"
+      : simulation.registered === 0 ? "failed" : "running";
+
+  return {
+    id: simulation.id,
+    sessionId: simulation.sessionId,
+    status,
+    config: simulation.config,
+    copies: simulation.deviceIds.length,
+    registered: simulation.registered,
+    failedRegistrations: simulation.failedRegistrations,
+    sent: simulation.sent,
+    failed: simulation.failed,
+    targetRate: Math.round(
+      simulation.registered * simulation.config.sensors.length /
+      simulation.config.updateintervalseconds * 100
+    ) / 100,
+    startedAt: simulation.startedAt,
+    lastError: simulation.lastError,
+  };
+}
+
+function requireManager(req, res, next) {
+  if (req.get("x-simulator-token") !== simulatorServiceToken) {
+    return res.status(401).json({ error: "Manager service authentication required" });
+  }
+  next();
+}
+
+app.get("/health", (_req, res) => res.json({ status: "ok" }));
+
+app.get("/simulations", requireManager, (req, res) => {
+  const ownerId = Number(req.query.ownerid);
+  const sessionId = Number(req.query.sessionid);
+  const owned = [...simulations.values()].filter(
+    (simulation) => simulation.ownerId === ownerId && simulation.sessionId === sessionId
+  );
+  res.json(owned.map(summarize));
+});
+
+app.post("/simulations", requireManager, (req, res) => {
+  const parsed = parseRequest(req.body);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+
+  const simulation = {
+    id: randomUUID(),
+    ...parsed,
+    devices: [],
+    registered: 0,
+    failedRegistrations: 0,
+    sent: 0,
+    failed: 0,
+    stopped: false,
+    lastError: null,
+    startedAt: new Date().toISOString(),
+  };
+
+  simulations.set(simulation.id, simulation);
+  startSimulation(simulation).catch((error) => {
+    simulation.lastError = error.message;
+  });
+  res.status(201).json(summarize(simulation));
+});
+
+app.delete("/simulations/:id", requireManager, (req, res) => {
+  const simulation = simulations.get(req.params.id);
+  const ownerId = Number(req.query.ownerid);
+  const sessionId = Number(req.query.sessionid);
+  if (!simulation || simulation.ownerId !== ownerId || simulation.sessionId !== sessionId) {
+    return res.status(404).json({ error: "Simulation not found" });
+  }
+
+  stopSimulation(simulation);
+  simulations.delete(simulation.id);
+  res.status(204).end();
+});
+
+const server = app.listen(port, () => console.log(`Simulator listening on port ${port}`));
+
+function shutdown(signal) {
+  console.log(`${signal} received; shutting down simulator`);
+  simulations.forEach(stopSimulation);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 10000).unref();
+}
+
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));

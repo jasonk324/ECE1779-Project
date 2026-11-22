@@ -2,7 +2,7 @@
 import { useNavigate } from "react-router-dom";
 import { useData } from "../context/DataContext";
 
-export function Simulated_Env() {
+export function HomeEnv() {
   const navigate = useNavigate();
 
   const {
