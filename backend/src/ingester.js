@@ -8,6 +8,7 @@ import http from "node:http";
 import mqtt from "mqtt";
 import pool from "./db/pool.js";
 import { storeDeviceReadings } from "./services/telemetryService.js";
+import { createLatencyWindow, createProcessSampler, startStatsPublisher } from "./metrics/stats.js";
 import {
   INITIALIZE_TOPIC,
   TELEMETRY_QOS,
@@ -31,6 +32,8 @@ const stats = {
 };
 let shuttingDown = false;
 let inProgress = 0;
+// End-to-end latency: device timestamp (recorded_at) -> committed in PostgreSQL.
+const latency = createLatencyWindow();
 
 await pool.query("SELECT 1");
 
@@ -102,6 +105,10 @@ async function handleTelemetry(packet) {
   }
 
   stats.readingsInserted += result.body.inserted;
+  const committedAt = Date.now();
+  for (const event of result.events) {
+    latency.add(committedAt - new Date(event.message.recorded_at).getTime());
+  }
   // Live updates for dashboards: managers subscribe to the topics of users with an open WebSocket.
   for (const event of result.events) {
     client.publish(userEventsTopic(event.userId), JSON.stringify(event.message), { qos: 0 });
@@ -141,6 +148,32 @@ const healthServer = http.createServer((req, res) => {
 });
 healthServer.listen(healthPort, () => console.log(`Ingester health on port ${healthPort}`));
 
+// Live stats for the System dashboard (rates are per second over the last reporting window).
+const sampleProcess = createProcessSampler();
+let previous = { ...stats, at: Date.now() };
+const statsPublisher = startStatsPublisher({
+  mqttUrl,
+  role: "ingester",
+  collect() {
+    const now = Date.now();
+    const seconds = Math.max((now - previous.at) / 1000, 0.001);
+    const rate = (key) => Math.round(((stats[key] - previous[key]) / seconds) * 10) / 10;
+    const snapshot = {
+      messagesPerSec: rate("messages"),
+      readingsPerSec: rate("readingsInserted"),
+      rejectedPerSec: rate("rejected"),
+      retriesPerSec: rate("retries"),
+      latency: latency.drain(),
+      inProgress,
+      totals: { messages: stats.messages, readings: stats.readingsInserted, rejected: stats.rejected, retries: stats.retries },
+      startedAt: stats.startedAt,
+      ...sampleProcess(),
+    };
+    previous = { ...stats, at: now };
+    return snapshot;
+  },
+});
+
 // Graceful shutdown (e.g. scale-down): stop receiving, finish in-flight messages, then disconnect.
 async function shutdown(signal) {
   if (shuttingDown) return;
@@ -158,6 +191,7 @@ async function shutdown(signal) {
     await sleep(100);
   }
   await client.endAsync(false);
+  await statsPublisher.stop();
   healthServer.close();
   await pool.end();
   process.exit(0);

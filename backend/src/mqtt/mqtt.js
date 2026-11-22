@@ -25,6 +25,12 @@ export function parseTelemetryTopic(topic) {
   return Number.isSafeInteger(sessionId) ? { sessionId, deviceId: match[2] } : null;
 }
 
+// Live service stats for the System dashboard: metrics/<role>/<instanceId>.
+export const METRICS_SUBSCRIPTION = "metrics/+/+";
+export function metricsTopic(role, instanceId) {
+  return `metrics/${role}/${instanceId}`;
+}
+
 export function userEventsTopic(userId) {
   return `events/users/${userId}`;
 }
