@@ -54,6 +54,26 @@ export function DeviceList() {
                   <td>{simulation.targetRate} msg/s</td>
                   <td>{simulation.sent.toLocaleString()}</td>
                   <td>{simulation.failed.toLocaleString()}</td>
+                  <td>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/device/${encodeURIComponent(
+                          simulation.copies > 1 ? `${simulation.config.deviceid}-1` : simulation.config.deviceid
+                        )}`)}
+                        className="rounded border border-blue-500 px-3 py-1 text-sm font-semibold text-blue-700 transition-colors hover:bg-blue-500 hover:text-white"
+                      >
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stopSimulation(simulation.id)}
+                        className="rounded border border-red-500 px-3 py-1 text-sm font-semibold text-red-600 transition-colors hover:bg-red-500 hover:text-white"
+                      >
+                        Stop
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>
