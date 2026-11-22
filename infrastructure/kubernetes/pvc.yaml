@@ -1,1 +1,12 @@
-# TODO create create persistent volume connector for postgresql database in K8
+# Persistent volume for PostgreSQL. No storageClassName, so the cluster default is used:
+# "standard" (hostPath) on minikube and "do-block-storage" (DigitalOcean Volume) on DOKS.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
