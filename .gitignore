@@ -1,1 +1,20 @@
-services/api/node_modules
+# Node dependencies and build output
+node_modules/
+dist/
+
+# Python virtual environments
+env/
+.venv/
+venv/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# npm diagnostics
+npm-debug.log*
