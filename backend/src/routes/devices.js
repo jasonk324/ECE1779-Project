@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { initializeDevice } from "../mqtt/mqtt.js";
 import { registerDevice } from "../services/deviceService.js";
 import { storeDeviceReadings } from "../services/telemetryService.js";
 import { resolveSession } from "../services/sessionService.js";
@@ -31,7 +32,15 @@ export function createDevicesRouter({ pool, requireAuth, broadcastToUser }) {
       device: body.device,
     });
 
-    res.status(201).json({ deviceid: body.deviceid, sessionid: body.sessionid });
+    let mqtt;
+    try {
+      mqtt = await initializeDevice(body.sessionid, body.deviceid);
+    } catch (error) {
+      console.error("MQTT initialization failed:", error.message);
+      return res.status(503).json({ error: "Telemetry unavailable. Retry registration." });
+    }
+
+    res.status(201).json({ deviceid: body.deviceid, sessionid: body.sessionid, mqtt });
   });
 
   router.get("/", requireAuth, async (req, res) => {

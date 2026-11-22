@@ -9,6 +9,7 @@ import { createSessionsRouter } from "./routes/sessions.js";
 import { createDevicesRouter } from "./routes/devices.js";
 import { createInternalRouter } from "./routes/internal.js";
 import { createSimulationsRouter } from "./routes/simulations.js";
+import { createLiveEvents } from "./mqtt/liveEvents.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -68,6 +69,13 @@ function broadcastToUser(userId, message) {
     }
   }
 }
+
+// Telemetry is stored by the ingesters; they publish live events over MQTT for WebSocket push.
+const liveEvents = createLiveEvents({ mqttUrl: process.env.MQTT_URL, broadcastToUser });
+sockets.on("connection", (webSocket) => {
+  liveEvents.addUser(webSocket.userId);
+  webSocket.once("close", () => liveEvents.removeUser(webSocket.userId));
+});
 
 app.use("/api/auth", createAuthRouter({ pool, requireAuth }));
 app.use("/api/sessions", createSessionsRouter({ pool, requireAuth }));
@@ -140,6 +148,7 @@ async function shutdown(signal) {
   console.log(`${signal} received; shutting down manager`);
   for (const socket of sockets.clients) socket.close(1001, "Server shutting down");
   server.close(async () => {
+    await liveEvents.close();
     await pool.end();
     process.exit(0);
   });

@@ -2,14 +2,15 @@
 
 ## 1. Overview
 
-The backend is built using **Node.js, Express.js, and PostgreSQL**. It is divided into two separate services:
+The backend is built using **Node.js, Express.js, PostgreSQL, and an MQTT broker (Mosquitto)**. It is divided into three separate services:
 
-1. **Manager (`manager.js`)** – The main backend API. It handles authentication, user sessions, device registration, device movement, database interactions, and WebSocket communication.
-2. **Simulator (`simulator.js`)** – Generates simulated devices and sensor readings. It communicates with the Manager through internal HTTP requests.
+1. **Manager (`manager.js`)** – The main backend API. It handles authentication, user sessions, device registration, device movement, database queries for the frontend, and WebSocket communication.
+2. **Ingester (`ingester.js`)** – Ingestion workers that receive sensor readings from the MQTT broker and store them in PostgreSQL. Run several replicas: the broker load-balances messages across them with an MQTT shared subscription.
+3. **Simulator (`simulator.js`)** – Generates simulated devices. Each device registers through the Manager over HTTP, then publishes its sensor readings to the MQTT broker.
 
 PostgreSQL is the persistent database used to store user accounts, sessions, devices, sensor information, sensor readings, and device movement history.
 
-The Manager is the central point of communication between the frontend, simulator, and database.
+The Manager is the central point of communication for the frontend. Sensor readings do not pass through the Manager: devices publish them to MQTT and the ingesters store them, so ingestion can be scaled independently by adding ingester replicas.
 
 ## 2. Backend Structure
 
@@ -38,7 +39,12 @@ backend/
 │   │   ├── telemetryService.js
 │   │   └── validation.js
 │   │
+│   ├── mqtt/
+│   │   ├── mqtt.js
+│   │   └── liveEvents.js
+│   │
 │   ├── manager.js
+│   ├── ingester.js
 │   └── simulator.js
 │
 ├── Dockerfile
@@ -50,7 +56,10 @@ backend/
 | File | Responsibility |
 |---|---|
 | `manager.js` | Starts the main Express API, registers routes, manages WebSocket connections, and coordinates backend operations. |
-| `simulator.js` | Generates simulated devices and periodically produces sensor readings. |
+| `ingester.js` | Ingestion worker: consumes telemetry from MQTT (shared subscription), stores it in PostgreSQL, and publishes live events. Exposes `/health` and `/metrics` on port `5000`. |
+| `simulator.js` | Generates simulated devices and periodically publishes their sensor readings over MQTT. |
+| `mqtt/mqtt.js` | Shared MQTT topics and the ingester readiness handshake used during device registration. |
+| `mqtt/liveEvents.js` | Lets each Manager replica forward ingester events to its own WebSocket clients. |
 | `db/pool.js` | Creates and manages the PostgreSQL connection pool. |
 | `middleware/auth.js` | Handles authentication cookies, session validation, token hashing, and simulator service authentication. |
 
@@ -266,7 +275,7 @@ They are protected using the `x-simulator-token` HTTP header.
 | Method | Endpoint | Authentication | Description |
 |---|---|---|---|
 | POST | `/api/registerclient` | Simulator service token | Registers a simulated device and its sensor configuration. |
-| POST | `/api/internal/devices/:deviceid/readings` | Simulator service token | Receives and stores generated sensor readings. |
+| POST | `/api/internal/devices/:deviceid/readings` | Simulator service token | HTTP fallback for storing readings. The Simulator now publishes readings over MQTT instead. |
 
 The Simulator uses these endpoints to communicate with the Manager without requiring an individual user authentication cookie.
 
@@ -330,35 +339,43 @@ The Simulator is responsible for:
 - Creating simulated devices.
 - Generating sensor values based on their configured data types.
 - Sending device registration requests to the Manager.
-- Periodically transmitting sensor readings.
+- Periodically publishing sensor readings to the MQTT broker (one connection per simulated device).
 - Tracking simulation progress and stopping simulation timers when requested.
 
-The Simulator does not connect directly to PostgreSQL. All persistent data operations go through the Manager.
+The Simulator does not connect directly to PostgreSQL. Registration goes through the Manager; readings go through MQTT to the ingesters.
+
+### MQTT Telemetry Pipeline
+
+Registration (`POST /api/devices/register` or the internal `POST /api/registerclient`) stores the device and then performs a readiness handshake with the ingesters over MQTT. The response includes the MQTT details the device should publish to:
+
+```json
+{ "deviceid": "device-001", "sessionid": 1,
+  "mqtt": { "endpoint": "mqtt://localhost:1883", "topic": "devices/1/device-001/telemetry", "qos": 1 } }
+```
+
+| Topic | Publisher | Subscriber | Payload |
+|---|---|---|---|
+| `devices/<sessionId>/<deviceId>/telemetry` | Devices / Simulator | Ingesters (`$share/ingesters/...`) | `{ "readings": [ ... ] }` (same format as the HTTP readings endpoint) |
+| `ingestion/initialize` → `ingestion/ready/<uuid>` | Manager → Ingester | Ingester → Manager | Readiness handshake during registration |
+| `events/users/<userId>` | Ingesters | Manager replicas with that user's WebSocket open | WebSocket event (e.g. `sensor_reading`) |
+
+- **Load balancing:** the shared subscription delivers each telemetry message to exactly one ingester.
+- **Reliability:** an ingester acknowledges a message only after its readings are committed. If PostgreSQL is unavailable it keeps retrying, so the broker holds the backlog. Duplicate deliveries are ignored through the `(sensor_id, event_id)` unique constraint.
+- **Graceful shutdown:** on `SIGTERM` an ingester unsubscribes, finishes in-flight messages, then exits, so scaling down does not drop readings.
+- **Live updates across replicas:** each Manager replica subscribes to `events/users/<userId>` only while that user has a WebSocket open on it, so dashboards update no matter which replica they are connected to.
 
 ### Data Flow
 
 ```text
-                 Frontend
-                    |
-             HTTP / WebSocket
-                    |
-                    v
-             Manager (Express)
-                /       \
-               /         \
-              v           v
-        PostgreSQL     Simulator
-                           |
-                     HTTP Requests
-                           |
-                           v
-                        Manager
-                           |
-                           v
-                      PostgreSQL
+   Frontend ──HTTP / WebSocket──▶ Manager ──▶ PostgreSQL (queries, registration, movement)
+                                     ▲
+                                     │ live events (MQTT)
+   Simulator / devices ──MQTT──▶ Mosquitto ──▶ Ingester × N ──▶ PostgreSQL (sensor readings)
+           │                                (shared subscription)
+           └──HTTP registration──▶ Manager
 ```
 
-This separation allows the Manager and Simulator to be developed, deployed, and scaled independently.
+This separation allows the Manager, Ingesters, and Simulator to be developed, deployed, and scaled independently. Scale ingestion locally with `docker compose up -d --scale ingester=N`; in Kubernetes the `ingester` HorizontalPodAutoscaler scales it on CPU.
 
 **Current implementation note:** Simulation runtime information, including active simulation timers and progress counters, is stored in the Simulator's memory. PostgreSQL stores the registered devices and generated sensor readings. Consequently, restarting the Simulator stops its active simulations, and its in-memory simulation list is not persistent.
 
