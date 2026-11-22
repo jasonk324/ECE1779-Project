@@ -8,14 +8,14 @@ import { Device } from "./pages/device";
 import { AllDevices } from "./pages/alldevices";
 import { Simulate } from "./pages/simulate";
 
-import Navbar from "./components/Navbar";
+import Navigation from "./components/Navigation";
 import { useAuth } from './context/AuthContext';
 
 
 function MainLayout({ children }) {
     return (
         <>
-            <Navbar />
+            <Navigation />
             <main className="flex-1">
                 {children}
             </main>
