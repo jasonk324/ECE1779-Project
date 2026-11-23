@@ -21,6 +21,12 @@ spec:
           env:
             - name: NODE_ENV
               value: production
+            - name: RETENTION_HOURS
+              valueFrom:
+                configMapKeyRef:
+                  name: readings-retention-defaults
+                  key: RETENTION_HOURS
+                  optional: true
             - name: PORT
               value: "3000"
             - name: SIMULATOR_URL

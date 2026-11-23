@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { MetricChart } from "../components/MetricChart";
+import { DataRetention } from "../components/DataRetention";
 
 const POLL_MS = 2000;
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
@@ -201,6 +202,7 @@ export function System() {
           ) : <p className="p-5 text-sm text-slate-500">Loading…</p>}
         </Card>
       </div>
+      <DataRetention />
     </main>
   );
 }

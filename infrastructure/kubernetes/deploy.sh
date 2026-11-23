@@ -32,10 +32,11 @@ kubectl rollout status deployment/mqtt --timeout=120s
 
 kubectl apply -f ingester.yaml
 kubectl rollout status deployment/ingester --timeout=180s
+kubectl apply -f readings-retention.yaml
 kubectl apply -f api.yaml
 kubectl rollout status deployment/api --timeout=180s
 kubectl apply -f simulator.yaml -f ui.yaml
 kubectl rollout status deployment/simulator --timeout=120s
 kubectl rollout status deployment/ui --timeout=120s
 
-kubectl get pods,svc,pvc,hpa
+kubectl get pods,svc,pvc,hpa,cronjobs

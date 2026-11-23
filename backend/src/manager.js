@@ -23,6 +23,13 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ||
   .filter(Boolean);
 
 const requireAuth = createRequireAuth(pool);
+const retentionAdminId = process.env.RETENTION_ADMIN_USER_ID;
+const canUpdateRetention = (req) => String(req.user.id) === retentionAdminId;
+const validRetentionHours = (hours) => Number.isInteger(hours) && hours >= 1 && hours <= 400;
+const defaultRetentionHours = Number(process.env.RETENTION_HOURS ?? 24);
+if (!validRetentionHours(defaultRetentionHours)) {
+  throw new Error("RETENTION_HOURS must be a whole number from 1 to 400");
+}
 
 app.disable("x-powered-by");
 app.use(cors({ origin: true, credentials: true }));
@@ -87,6 +94,30 @@ sockets.on("connection", (webSocket) => {
 });
 
 app.get("/api/system", requireAuth, (_req, res) => res.json(systemMonitor.snapshot()));
+app.get("/api/system/retention", requireAuth, async (req, res) => {
+  const { rows: [policy] } = await pool.query("SELECT hours FROM readings_retention WHERE singleton");
+  res.json({ hours: policy?.hours ?? defaultRetentionHours, canUpdate: canUpdateRetention(req) });
+});
+app.put("/api/system/retention", requireAuth, async (req, res) => {
+  if (!canUpdateRetention(req)) {
+    return res.status(403).json({ error: "Only the retention administrator can update this setting" });
+  }
+  const { hours, previousHours } = req.body;
+  if (!validRetentionHours(hours) || !validRetentionHours(previousHours)) {
+    return res.status(400).json({ error: "Retention must be a whole number from 1 to 400 hours" });
+  }
+  const { rows: [policy] } = await pool.query(
+    `INSERT INTO readings_retention (singleton, hours)
+     SELECT true, $1
+     WHERE $2 = COALESCE((SELECT hours FROM readings_retention WHERE singleton), $3)
+     ON CONFLICT (singleton) DO UPDATE SET hours = EXCLUDED.hours
+     WHERE readings_retention.hours = $2
+     RETURNING hours`,
+    [hours, previousHours, defaultRetentionHours]
+  );
+  if (!policy) return res.status(409).json({ error: "Retention changed. Reload the page before updating." });
+  res.json(policy);
+});
 app.use("/api/auth", createAuthRouter({ pool, requireAuth }));
 app.use("/api/sessions", createSessionsRouter({ pool, requireAuth }));
 app.use("/api/devices", createDevicesRouter({ pool, requireAuth, broadcastToUser }));
@@ -151,7 +182,12 @@ app.use((error, _req, res, _next) => {
   res.status(500).json({ error: "Server error" });
 });
 
-await pool.query("SELECT 1");
+await pool.query(`
+  CREATE TABLE IF NOT EXISTS readings_retention (
+    singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+    hours INTEGER NOT NULL CHECK (hours BETWEEN 1 AND 400)
+  )
+`);
 server.listen(port, () => console.log(`Manager listening on port ${port}`));
 
 async function shutdown(signal) {
