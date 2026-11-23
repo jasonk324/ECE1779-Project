@@ -9,6 +9,7 @@ import mqtt from "mqtt";
 import pool from "./db/pool.js";
 import { storeDeviceReadings } from "./services/telemetryService.js";
 import { createLatencyWindow, createProcessSampler, startStatsPublisher } from "./metrics/stats.js";
+import { writePrometheusMetrics } from "./metrics/prometheus.js";
 import {
   INITIALIZE_TOPIC,
   TELEMETRY_QOS,
@@ -143,6 +144,15 @@ const healthServer = http.createServer((req, res) => {
   if (req.url === "/metrics") {
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ ...stats, inProgress }));
+  }
+  if (req.method === "GET" && req.url === "/metrics/prometheus") {
+    return writePrometheusMetrics(res, [
+      ["ece1779_ingester_messages_total", "counter", stats.messages],
+      ["ece1779_ingester_readings_total", "counter", stats.readingsInserted],
+      ["ece1779_ingester_rejected_total", "counter", stats.rejected],
+      ["ece1779_ingester_retries_total", "counter", stats.retries],
+      ["ece1779_ingester_in_progress", "gauge", inProgress],
+    ]);
   }
   res.writeHead(404).end();
 });

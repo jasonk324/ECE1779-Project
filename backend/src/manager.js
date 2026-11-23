@@ -11,6 +11,7 @@ import { createInternalRouter } from "./routes/internal.js";
 import { createSimulationsRouter } from "./routes/simulations.js";
 import { createLiveEvents } from "./mqtt/liveEvents.js";
 import { createSystemMonitor } from "./metrics/systemMonitor.js";
+import { writePrometheusMetrics } from "./metrics/prometheus.js";
 
 const app = express();
 const server = http.createServer(app);
@@ -63,6 +64,7 @@ const systemMonitor = createSystemMonitor({
   getWebSocketClients: () => sockets.clients.size,
 });
 app.use(systemMonitor.middleware);
+app.get("/metrics/prometheus", (_req, res) => writePrometheusMetrics(res, systemMonitor.prometheusSamples()));
 
 // Lightweight endpoint retained for compatibility with existing local checks.
 app.get("/api/click", (_req, res) => res.json({ message: "Hello from the API" }));

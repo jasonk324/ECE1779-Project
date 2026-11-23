@@ -38,5 +38,7 @@ kubectl rollout status deployment/api --timeout=180s
 kubectl apply -f simulator.yaml -f ui.yaml
 kubectl rollout status deployment/simulator --timeout=120s
 kubectl rollout status deployment/ui --timeout=120s
+kubectl apply -f prometheus.yaml
+kubectl rollout status deployment/prometheus --timeout=120s
 
 kubectl get pods,svc,pvc,hpa,cronjobs

@@ -162,6 +162,13 @@ export function createSystemMonitor({ pool, mqttUrl, getWebSocketClients = () =>
   return {
     middleware,
     snapshot,
+    prometheusSamples() {
+      return [
+        ["ece1779_api_requests_total", "counter", api.requests],
+        ["ece1779_api_errors_total", "counter", api.errors],
+        ["ece1779_api_websocket_clients", "gauge", getWebSocketClients()],
+      ];
+    },
     async close() {
       clearInterval(historyTimer);
       clearInterval(dbTimer);

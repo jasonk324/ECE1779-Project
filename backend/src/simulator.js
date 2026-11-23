@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import mqtt from "mqtt";
 import { createProcessSampler, startStatsPublisher } from "./metrics/stats.js";
+import { writePrometheusMetrics } from "./metrics/prometheus.js";
 
 const app = express();
 const port = Number(process.env.PORT || 4000);
@@ -342,6 +343,11 @@ const statsPublisher = startStatsPublisher({
     return snapshot;
   },
 });
+
+app.get("/metrics/prometheus", (_req, res) => writePrometheusMetrics(res, [
+  ["ece1779_simulator_sent_total", "counter", totals.sent],
+  ["ece1779_simulator_failed_total", "counter", totals.failed],
+]));
 
 const server = app.listen(port, () => console.log(`Simulator listening on port ${port}`));
 
