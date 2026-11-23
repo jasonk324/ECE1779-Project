@@ -72,7 +72,12 @@ export function DataRetention() {
       <header>
         <h2 id="retention-title" className="text-lg font-semibold tracking-tight text-slate-900">Data Retention</h2>
         <p className="mt-2 max-w-prose text-sm leading-relaxed text-slate-600">
-          Choose how long to keep sensor readings across all devices. Every 10 minutes, cleanup permanently deletes readings older than the saved window.
+          {policy?.canUpdate
+            ? "Choose how long to keep sensor readings across all devices."
+            : policy
+              ? `Readings from all sensors across all devices are kept for up to ${policy.hours} ${policy.hours === 1 ? "hour" : "hours"}.`
+              : "The same retention window applies to readings from all sensors across all devices."}
+          {" "}Every 10 minutes, cleanup checks for and permanently deletes readings older than the saved window.
         </p>
       </header>
 
