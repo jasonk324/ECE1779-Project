@@ -18,11 +18,13 @@ function Register() {
     setError("");
 
     if (form.password !== form.confirmPassword) {
+      console.log("Account registration failed: passwords do not match.");
       setError("Passwords do not match.");
       return;
     }
 
     if (form.password.length < 6) {
+      console.log("Account registration failed: password is too short.");
       setError("Password must contain at least 6 characters.");
       return;
     }
@@ -40,13 +42,15 @@ function Register() {
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
+        console.log("Account registration failed:", response.status, data.error || "Request rejected.");
         setError(data.error || "Registration failed.");
         return;
       }
 
+      console.log("Account registered successfully.");
       setCreatedUsername(data.user?.username || form.username.trim());
     } catch (err) {
-      console.error("Registration request failed:", err);
+      console.log("Account registration request failed:", err);
       setError("Unable to connect to the server.");
     } finally {
       setSubmitting(false);
@@ -86,7 +90,13 @@ function Register() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form
+              onSubmit={handleSubmit}
+              onInvalid={({ target }) => {
+                console.log("Account registration blocked:", target.name, target.validationMessage);
+              }}
+              className="space-y-5"
+            >
               <div>
                 <label htmlFor="username" className="mb-2 block text-sm font-medium text-slate-700">Username</label>
                 <input

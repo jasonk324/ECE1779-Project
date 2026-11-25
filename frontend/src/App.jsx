@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 
 import { Home } from "./pages/Home";
@@ -7,7 +8,7 @@ import { Device } from "./pages/Device";
 import { Devices } from "./pages/Devices";
 import { CreateDevice } from "./pages/CreateDevice";
 import { System } from "./pages/System";
-
+import Notification from "./components/Notifications";
 import Navbar from "./components/Navbar";
 
 import { useAuth } from "./context/AuthContext";
@@ -39,9 +40,40 @@ function RootRedirect() {
 }
 
 export default function App() {
+  const { loggedIn } = useAuth();
+  const [notificationsList, setNotificationsList] = useState([]);
+  const lastNotificationTime = useRef(0);
+
+  const addNotification = useCallback((message) => {
+    const time = Math.max(Date.now(), lastNotificationTime.current + 1);
+    lastNotificationTime.current = time;
+    const notification = { id: new Date(time).toISOString(), message };
+    setNotificationsList((current) => [...current, notification]);
+  }, []);
+
+  const removeNotification = useCallback((id) => {
+    setNotificationsList((current) => current.filter((notification) => notification.id !== id));
+  }, []);
+
+  useEffect(() => {
+    if (!loggedIn) setNotificationsList([]);
+  }, [loggedIn]);
+
   return (
     <BrowserRouter>
       <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+        {notificationsList.length > 0 && (
+          <div className="fixed right-4 top-4 z-50 flex max-w-[calc(100%-2rem)] flex-col gap-2">
+            {notificationsList.map(({ id, message }) => (
+              <Notification
+                key={id}
+                message={message}
+                id={id}
+                onDismiss={removeNotification}
+              />
+            ))}
+          </div>
+        )}
         <Routes>
           <Route path="/" element={<RootRedirect />} />
           <Route path="/login" element={<GuestRoute><Login /></GuestRoute>} />
@@ -50,7 +82,7 @@ export default function App() {
           <Route path="/device/:deviceId" element={<PrivateRoute><Device /></PrivateRoute>} />
           <Route path="/devices" element={<PrivateRoute><Devices /></PrivateRoute>} />
           <Route path="/create_device" element={<PrivateRoute><CreateDevice /></PrivateRoute>} />
-          <Route path="/system" element={<PrivateRoute><System /></PrivateRoute>} />
+          <Route path="/system" element={<PrivateRoute><System onNotification={addNotification} /></PrivateRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>

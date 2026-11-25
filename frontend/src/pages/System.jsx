@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MetricChart } from "../components/MetricChart";
 import { DataRetention } from "../components/DataRetention";
 
@@ -92,11 +92,29 @@ function Card({ title, subtitle, children }) {
 const th = "px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500";
 const td = "px-4 py-2 tabular-nums text-slate-700";
 
-export function System() {
+export function System({ onNotification }) {
   const { data, error } = useSystemSnapshot();
+  const activeAlerts = useRef(new Set());
   const current = data?.current;
   const history = data?.history ?? [];
   const simulator = data?.simulators?.[0];
+
+  useEffect(() => {
+    const alerts = new Set();
+    if (error) {
+      alerts.add("System metrics are unavailable.");
+    } else if (data) {
+      if (data.ingesters?.length === 0) alerts.add("No ingestion workers are reporting.");
+      if (data.database?.healthy === false) alerts.add("PostgreSQL is unreachable from the Manager.");
+    }
+
+    for (const message of alerts) {
+      if (activeAlerts.current.has(message)) continue;
+      console.log("System alert:", message);
+      onNotification?.(message);
+    }
+    activeAlerts.current = alerts;
+  }, [data, error, onNotification]);
 
   return (
     <main className="mx-auto w-full max-w-screen-2xl space-y-6 p-4 md:p-6">
