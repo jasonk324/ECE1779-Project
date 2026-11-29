@@ -1,0 +1,28 @@
+{
+    "deviceid": "device-001",
+    "devicename": "example_device",
+    "updateintervalseconds": 1,
+    "sensors" : [
+        {
+            "sensorname" : "CPU Usage",
+            "unitname" : "%",
+            "unit": "r",
+            "readbuffer" : "outputbuffs/cpuusage",
+            "regex" : "^(\\d+(?:\\.\\d+)?)[\\r\\n]*$"
+        },
+        {
+            "sensorname" : "RAM Usage",
+            "unitname" : "%",
+            "unit": "r",
+            "readbuffer" : "outputbuffs/ramusage",
+            "regex" : "^(\\d+(?:\\.\\d+)?)[\\r\\n]*$"
+        },
+        {
+            "sensorname" : "Disk Usage",
+            "unitname" : "%",
+            "unit": "r",
+            "readbuffer" : "outputbuffs/diskusage",
+            "regex" : "percent=(\\d+(?:\\.\\d+)?)\\)"
+        }
+    ]
+}
