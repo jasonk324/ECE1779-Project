@@ -58,9 +58,10 @@ class MetricsWriter:
 
         with buffer_file:
             while not self.threadStopEvent.is_set():
+              if os.fstat(buffer_file.fileno()).st_size == 0:
                 buffer_file.write(f"{sample()}\n")
-                buffer_file.flush()
-                self.threadStopEvent.wait(self.tick)
+                buffer_file.flush()  
+              self.threadStopEvent.wait(self.tick)
 
     def __init__(self):
         self.threadStopEvent = threading.Event()
