@@ -31,7 +31,7 @@ def create_output_buffer(file_path, buffer_size=8192):
         os.makedirs(os.path.dirname(file_path), exist_ok=True)
 
         # Open file with buffering enabled
-        file_obj = open(file_path, mode='w', buffering=buffer_size, encoding='utf-8')
+        file_obj = open(file_path, mode="a", buffering=buffer_size, encoding='utf-8')
         return file_obj
 
     except (OSError, IOError) as e:
@@ -59,8 +59,10 @@ class MetricsWriter:
         with buffer_file:
             while not self.threadStopEvent.is_set():
               if os.fstat(buffer_file.fileno()).st_size == 0:
+                buffer_file.seek(0)
                 buffer_file.write(f"{sample()}\n")
-                buffer_file.flush()  
+                print(f"{sample()}\n")
+                buffer_file.flush()
               self.threadStopEvent.wait(self.tick)
 
     def __init__(self):
