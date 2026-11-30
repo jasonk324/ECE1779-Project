@@ -29,7 +29,6 @@ CREATE TABLE devices (
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   config_device_id TEXT NOT NULL,
   name TEXT NOT NULL,
-  is_mobile BOOLEAN NOT NULL DEFAULT FALSE,
   position_x INTEGER NOT NULL DEFAULT 0 CHECK (position_x >= 0),
   position_y INTEGER NOT NULL DEFAULT 0 CHECK (position_y >= 0),
   update_interval_seconds DOUBLE PRECISION NOT NULL
@@ -67,19 +66,6 @@ CREATE TABLE sensor_readings (
 CREATE INDEX sensor_readings_sensor_time_idx
   ON sensor_readings(sensor_id, recorded_at DESC);
 
--- MOVEMENT HISTORY
-CREATE TABLE movement_history (
-  id BIGSERIAL PRIMARY KEY,
-  device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
-  previous_x INTEGER NOT NULL,
-  previous_y INTEGER NOT NULL,
-  new_x INTEGER NOT NULL,
-  new_y INTEGER NOT NULL,
-  moved_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX movement_history_device_time_idx
-  ON movement_history(device_id, moved_at DESC);
 
 -- DEVELOPMENT TEST USER AND DEFAULT SESSION
 WITH seeded_user AS (

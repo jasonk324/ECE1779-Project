@@ -62,7 +62,7 @@ export function DeviceList() {
               <tr>
                 <th className={th}>Device</th>
                 <th className={th}>Status</th>
-                <th className={th}>Type</th>
+                <th className={th}>Position</th>
                 <th className={th}>Devices up</th>
                 <th className={th}>Target</th>
                 <th className={th}>Sent</th>
@@ -88,8 +88,7 @@ export function DeviceList() {
                     )}
                   </td>
                   <td className={td}>
-                    {simulation.config.ismobile ? "Mobile" : "Static"}
-                    <div className="text-xs text-slate-500">start ({simulation.config.positionx}, {simulation.config.positiony})</div>
+                    ({simulation.config.positionx}, {simulation.config.positiony})
                   </td>
                   <td className={td}>
                     {simulation.registered.toLocaleString()} / {simulation.copies.toLocaleString()}
@@ -110,13 +109,6 @@ export function DeviceList() {
                         className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
                       >
                         View
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => stopSimulation(simulation.id)}
-                        className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-700 transition-colors hover:bg-red-50"
-                      >
-                        Stop
                       </button>
                     </div>
                   </td>

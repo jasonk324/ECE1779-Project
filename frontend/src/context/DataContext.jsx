@@ -14,7 +14,6 @@ const EMPTY_SENSOR = { sensorname: "", unit: "r", unitname: "" };
 const INITIAL_SIMULATION_FORM = {
   deviceid: "sim-device",
   devicename: "Simulated device",
-  ismobile: true,
   positionx: 2,
   positiony: 3,
   updateintervalseconds: 1,
@@ -29,7 +28,6 @@ function toSimulationConfig(form) {
   return {
     deviceid: form.deviceid.trim(),
     devicename: form.devicename.trim(),
-    ismobile: form.ismobile,
     positionx: Number(form.positionx),
     positiony: Number(form.positiony),
     updateintervalseconds: Number(form.updateintervalseconds),
@@ -41,12 +39,6 @@ function toSimulationConfig(form) {
   };
 }
 
-const movementDirections = {
-  up: { dx: 0, dy: -1 },
-  down: { dx: 0, dy: 1 },
-  left: { dx: -1, dy: 0 },
-  right: { dx: 1, dy: 0 },
-};
 
 export function useData() {
   return useContext(DataContext);
@@ -64,8 +56,6 @@ export function DataProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [movementError, setMovementError] = useState(null);
-  const [movingDevices, setMovingDevices] = useState({});
   const [boardHeight, setBoardHeight] = useState(null);
   const [boardElement, setBoardElement] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState("disconnected");
@@ -80,8 +70,6 @@ export function DataProvider({ children }) {
   const [selectedSensor, setSelectedSensor] = useState("");
   const [deviceReadings, setDeviceReadings] = useState(null);
   const [deviceReadingsError, setDeviceReadingsError] = useState(null);
-  const [deviceMovements, setDeviceMovements] = useState(null);
-  const [deviceMovementsError, setDeviceMovementsError] = useState(null);
 
   // Load only the simulation sessions owned by the authenticated user.
   useEffect(() => {
@@ -92,8 +80,6 @@ export function DataProvider({ children }) {
     setDevices([]);
     setLoading(true);
     setError(null);
-    setMovementError(null);
-    setMovingDevices({});
     setSimulationForm(INITIAL_SIMULATION_FORM);
     setSimulationSubmitting(false);
     setSimulationFormError(null);
@@ -103,8 +89,6 @@ export function DataProvider({ children }) {
     setSelectedSensor("");
     setDeviceReadings(null);
     setDeviceReadingsError(null);
-    setDeviceMovements(null);
-    setDeviceMovementsError(null);
 
     if (authLoading) return () => { cancelled = true; };
 
@@ -162,12 +146,8 @@ export function DataProvider({ children }) {
     setDevices([]);
     setLoading(true);
     setError(null);
-    setMovementError(null);
-    setMovingDevices({});
     setDeviceReadings(null);
     setDeviceReadingsError(null);
-    setDeviceMovements(null);
-    setDeviceMovementsError(null);
     setSelectedSession({ id: session.id, userId });
   }, [sessions, userId]);
 
@@ -268,17 +248,6 @@ export function DataProvider({ children }) {
             });
           }
 
-          if (message.type === "device_moved") {
-            setDevices((current) => current.map((device) =>
-              device.deviceid === message.deviceid
-                ? {
-                    ...device,
-                    positionx: message.positionx,
-                    positiony: message.positiony,
-                  }
-                : device
-            ));
-          }
         } catch (err) {
           console.error("Invalid WebSocket message:", err);
         }
@@ -329,41 +298,6 @@ export function DataProvider({ children }) {
     y: Number(device.positiony) || 0,
   }), []);
 
-  const moveDevice = useCallback(async (deviceId, direction) => {
-    const device = devices.find((item) => item.deviceid === deviceId);
-    const change = movementDirections[direction];
-    if (!device || !device.ismobile || !change || movingDevices[deviceId] || !sessionId) return;
-
-    const nextX = (Number(device.positionx) || 0) + change.dx;
-    const nextY = (Number(device.positiony) || 0) + change.dy;
-    if (nextX < 0 || nextY < 0) return;
-
-    setMovingDevices((current) => ({ ...current, [deviceId]: true }));
-    setMovementError(null);
-
-    try {
-      const response = await fetch(
-        `/api/devices/${encodeURIComponent(deviceId)}/position?sessionid=${encodeURIComponent(sessionId)}`,
-        {
-          method: "PATCH",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ positionx: nextX, positiony: nextY }),
-        }
-      );
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || `Movement failed (${response.status})`);
-
-      setDevices((current) => current.map((item) => item.deviceid === deviceId
-        ? { ...item, positionx: result.positionx ?? nextX, positiony: result.positiony ?? nextY }
-        : item
-      ));
-    } catch (err) {
-      setMovementError(`${device.devicename}: ${err.message}`);
-    } finally {
-      setMovingDevices((current) => ({ ...current, [deviceId]: false }));
-    }
-  }, [devices, movingDevices, sessionId]);
 
   const setSimulationField = useCallback((field, value) => {
     setSimulationForm((current) => ({ ...current, [field]: value }));
@@ -560,42 +494,6 @@ export function DataProvider({ children }) {
     };
   }, [loggedIn, sessionId, activeDeviceId, selectedSensor]);
 
-  // Load movement history for the currently selected device.
-  useEffect(() => {
-    let cancelled = false;
-    if (!loggedIn || !sessionId || !activeDeviceId) {
-      setDeviceMovements(null);
-      setDeviceMovementsError(null);
-      return undefined;
-    }
-
-    async function loadMovements() {
-      const params = new URLSearchParams({ sessionid: String(sessionId), limit: "100" });
-      try {
-        const response = await fetch(
-          `/api/devices/${encodeURIComponent(activeDeviceId)}/movements?${params}`,
-          { credentials: "include" }
-        );
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
-        if (!cancelled) {
-          setDeviceMovements(Array.isArray(data) ? data : []);
-          setDeviceMovementsError(null);
-        }
-      } catch (err) {
-        if (!cancelled) setDeviceMovementsError(err.message);
-      }
-    }
-
-    setDeviceMovements(null);
-    setDeviceMovementsError(null);
-    loadMovements();
-    const timer = setInterval(loadMovements, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [loggedIn, sessionId, activeDeviceId]);
 
   const gridSize = useMemo(() => {
     const maxX = devices.reduce((max, device) => Math.max(max, Number(device.positionx) || 0), MIN_GRID_SIZE - 1);
@@ -612,10 +510,6 @@ export function DataProvider({ children }) {
     setDevices,
     loading,
     error,
-    movementError,
-    setMovementError,
-    movingDevices,
-    moveDevice,
     getPosition,
     gridSize,
     boardHeight,
@@ -640,8 +534,6 @@ export function DataProvider({ children }) {
     setSelectedSensor,
     deviceReadings,
     deviceReadingsError,
-    deviceMovements,
-    deviceMovementsError,
   };
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

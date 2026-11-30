@@ -17,7 +17,6 @@ export function validateDeviceRegistration(body = {}) {
     devicename,
     updateintervalseconds,
     sensors,
-    ismobile = false,
     positionx = 0,
     positiony = 0,
   } = body;
@@ -26,7 +25,6 @@ export function validateDeviceRegistration(body = {}) {
     typeof deviceid !== "string" || !DEVICE_ID_PATTERN.test(deviceid) ||
     typeof devicename !== "string" || !devicename.trim() ||
     !Number.isFinite(updateintervalseconds) || updateintervalseconds < 0.1 ||
-    typeof ismobile !== "boolean" ||
     !Number.isSafeInteger(positionx) || positionx < 0 ||
     !Number.isSafeInteger(positiony) || positiony < 0 ||
     !Array.isArray(sensors) || sensors.length === 0 ||

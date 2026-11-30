@@ -55,12 +55,12 @@ Files in `src/pages/` represent route-level screens. They coordinate the page la
 
 ### Components
 
-Files in `src/components/` contain interface pieces used by pages. For example, `HomeDeviceWidget` displays a device summary and movement controls, while `CreateForm` contains the simulation configuration inputs.
+Files in `src/components/` contain interface pieces used by pages. For example, `HomeDeviceWidget` displays a device summary, while `CreateForm` contains the simulation configuration inputs.
 
 ### Context
 
 - `AuthContext.jsx` owns authentication state and the current user.
-- `DataContext.jsx` owns shared application data: sessions, selected session, devices, movement state, simulation form values, simulation status, selected device/sensor, and device readings. Pages and components access these values through `useData()` rather than keeping duplicate copies of application state locally.
+- `DataContext.jsx` owns shared application data: sessions, selected session, devices, simulation form values, simulation status, selected device/sensor, and device readings. Pages and components access these values through `useData()` rather than keeping duplicate copies of application state locally.
 - `DigitalOceanContext.jsx` contains the DigitalOcean-related context.
 
 ### `lib/api.js`

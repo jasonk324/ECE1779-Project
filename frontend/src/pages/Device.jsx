@@ -164,8 +164,6 @@ export function Device() {
     setSelectedSensor,
     deviceReadings,
     deviceReadingsError,
-    deviceMovements,
-    deviceMovementsError,
   } = useData();
 
   useEffect(() => {
@@ -221,12 +219,9 @@ export function Device() {
           <h1 className="text-2xl font-bold text-slate-900">{device.devicename}</h1>
           <p className="mt-1 text-sm text-slate-500"><code>{device.deviceid}</code> · Session {sessionId}</p>
         </div>
-        <span className={`w-fit rounded-full px-3 py-1.5 text-xs font-semibold ${device.ismobile ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-700"}`}>
-          {device.ismobile ? "Mobile device" : "Static device"}
-        </span>
       </header>
 
-      {/* Device configuration and current/static information */}
+      {/* Device information */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="border-b border-slate-200 px-5 py-4">
           <h2 className="font-semibold text-slate-900">Device Information</h2>
@@ -235,14 +230,12 @@ export function Device() {
         <div className="grid grid-cols-2 gap-5 p-5 md:grid-cols-3 lg:grid-cols-5">
           <InfoItem label="Device ID" value={device.deviceid} />
           <InfoItem label="Device name" value={device.devicename} />
-          <InfoItem label="Device type" value={device.ismobile ? "Mobile" : "Static"} />
           <InfoItem label="Current position" value={`(${device.positionx}, ${device.positiony})`} />
           <InfoItem label="Update interval" value={`${device.updateintervalseconds}s`} />
           <InfoItem label="Session ID" value={String(device.sessionid ?? sessionId)} />
           <InfoItem label="Sensors configured" value={String(sensors.length)} />
           <InfoItem label="Last reading" value={dateTime(latestReading)} />
           <InfoItem label="Sensor readings loaded" value={deviceReadings === null ? "Loading…" : String(displayedReadings.length)} />
-          <InfoItem label="Movement records" value={deviceMovements === null ? "Loading…" : String(deviceMovements.length)} />
         </div>
       </section>
 
@@ -356,40 +349,6 @@ export function Device() {
         )}
       </section>
 
-      {/* Movement history */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h2 className="font-semibold text-slate-900">Movement History</h2>
-          <p className="mt-1 text-sm text-slate-500">Recorded changes to this device's grid position.</p>
-        </div>
-        {!device.ismobile ? (
-          <p className="p-5 text-sm text-slate-500">This is a static device, so its position cannot be changed and no movement history is expected.</p>
-        ) : deviceMovementsError ? (
-          <p className="p-5 text-sm text-red-600">Unable to load movement history: {deviceMovementsError}</p>
-        ) : deviceMovements === null ? (
-          <p className="p-5 text-sm text-slate-500">Loading movement history…</p>
-        ) : deviceMovements.length === 0 ? (
-          <p className="p-5 text-sm text-slate-500">No movements have been recorded for this device.</p>
-        ) : (
-          <div className="max-h-[400px] overflow-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500">
-                <tr><th className="px-5 py-3">Moved at</th><th className="px-5 py-3">Previous position</th><th className="px-5 py-3">New position</th><th className="px-5 py-3">Movement</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {deviceMovements.map((movement) => (
-                  <tr key={movement.id}>
-                    <td className="whitespace-nowrap px-5 py-3 text-slate-600">{dateTime(movement.movedat)}</td>
-                    <td className="px-5 py-3 text-slate-600">({movement.previousx}, {movement.previousy})</td>
-                    <td className="px-5 py-3 font-medium text-slate-900">({movement.newx}, {movement.newy})</td>
-                    <td className="px-5 py-3 text-slate-600">({movement.newx - movement.previousx}, {movement.newy - movement.previousy})</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
     </main>
   );
 }

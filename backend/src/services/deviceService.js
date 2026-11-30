@@ -22,7 +22,6 @@ export async function registerDevice(pool, { ownerId, sessionId, data }) {
     devicename,
     updateintervalseconds,
     sensors,
-    ismobile = false,
     positionx = 0,
     positiony = 0,
   } = data;
@@ -34,18 +33,15 @@ export async function registerDevice(pool, { ownerId, sessionId, data }) {
     const { rows: [device] } = await db.query(
       `INSERT INTO devices (
         session_id, config_device_id, name, update_interval_seconds,
-        is_mobile, position_x, position_y
+        position_x, position_y
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      VALUES ($1, $2, $3, $4, $5, $6)
       ON CONFLICT (session_id, config_device_id) DO UPDATE
         SET name = EXCLUDED.name,
-            update_interval_seconds = EXCLUDED.update_interval_seconds,
-            is_mobile = EXCLUDED.is_mobile,
-            position_x = EXCLUDED.position_x,
-            position_y = EXCLUDED.position_y
+            update_interval_seconds = EXCLUDED.update_interval_seconds
       RETURNING id`,
       [sessionId, deviceid, devicename.trim(), updateintervalseconds,
-       ismobile, positionx, positiony]
+       positionx, positiony]
     );
 
     for (const sensor of sensors) {
@@ -70,7 +66,6 @@ export async function registerDevice(pool, { ownerId, sessionId, data }) {
           deviceid,
           devicename: devicename.trim(),
           sessionid: sessionId,
-          ismobile,
           positionx,
           positiony,
           updateintervalseconds,

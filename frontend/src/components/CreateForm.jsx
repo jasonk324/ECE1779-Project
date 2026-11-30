@@ -37,7 +37,7 @@ export function CreateForm() {
             Device Configuration
           </h2>
           <p className="mt-1 text-sm text-gray-500">
-            Configure the device identity, position, and simulation behaviour.
+            Configure the device identity, fixed position, and simulation behaviour.
           </p>
         </div>
 
@@ -63,35 +63,11 @@ export function CreateForm() {
               onChange={(event) =>
                 setSimulationField("devicename", event.target.value)
               }
-              placeholder="e.g. Mobile Robot"
+              placeholder="e.g. Robot 01"
               required
             />
           </label>
 
-          <label className={labelClass}>
-            Device Type
-            <select
-              className={inputClass}
-              value={simulationForm.ismobile ? "mobile" : "static"}
-              onChange={(event) =>
-                setSimulationField(
-                  "ismobile",
-                  event.target.value === "mobile"
-                )
-              }
-            >
-              <option value="static">Static device</option>
-              <option value="mobile">Mobile device</option>
-            </select>
-          </label>
-
-          <div className="md:col-span-2 lg:col-span-3">
-            <div className="rounded-lg bg-blue-50 px-4 py-3 text-sm text-blue-800">
-              {simulationForm.ismobile
-                ? "Mobile device: This device can be moved around the simulation grid."
-                : "Static device: This device has a fixed position and cannot be moved."}
-            </div>
-          </div>
 
           <label className={labelClass}>
             Initial X Position
@@ -278,19 +254,11 @@ export function CreateForm() {
 
       {/* Actions */}
       <div className="flex flex-col-reverse justify-end gap-3 sm:flex-row">
-        <button
-          type="button"
-          onClick={downloadSimulationConfig}
-          className="cursor-pointer rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-        >
+        <button type="button" onClick={downloadSimulationConfig} className="cursor-pointer rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50">
           Download config.json
         </button>
 
-        <button
-          type="submit"
-          disabled={simulationSubmitting}
-          className="cursor-pointer rounded-lg bg-blue-700 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-        >
+        <button type="submit" disabled={simulationSubmitting} className="cursor-pointer rounded-lg bg-blue-700 px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50">
           {simulationSubmitting ? "Starting Simulation..." : "Start Simulation"}
         </button>
       </div>

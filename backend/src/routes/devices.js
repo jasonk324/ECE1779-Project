@@ -57,7 +57,6 @@ export function createDevicesRouter({ pool, requireAuth, broadcastToUser }) {
          d.config_device_id AS deviceid,
          d.name AS devicename,
          d.session_id AS sessionid,
-         d.is_mobile AS ismobile,
          d.position_x AS positionx,
          d.position_y AS positiony,
          d.update_interval_seconds AS updateintervalseconds,
@@ -159,119 +158,6 @@ export function createDevicesRouter({ pool, requireAuth, broadcastToUser }) {
        ORDER BY r.recorded_at DESC
        LIMIT $3`,
       [device.id, sensor, limit]
-    );
-    res.json(rows);
-  });
-
-  router.patch("/:deviceid/position", requireAuth, async (req, res) => {
-    const { deviceid } = req.params;
-    const { positionx, positiony } = req.body;
-    const sessionId = parseSessionId(req.query.sessionid);
-
-    if (!DEVICE_ID_PATTERN.test(deviceid)) {
-      return res.status(400).json({ error: "Invalid device ID" });
-    }
-    if (Number.isNaN(sessionId)) {
-      return res.status(400).json({ error: "Invalid session ID" });
-    }
-    if (!Number.isSafeInteger(positionx) || positionx < 0 ||
-        !Number.isSafeInteger(positiony) || positiony < 0) {
-      return res.status(400).json({ error: "Invalid device coordinates" });
-    }
-
-    const session = await resolveSession(pool, req.user.id, sessionId);
-    if (!session) return res.status(404).json({ error: "Session not found" });
-
-    const db = await pool.connect();
-    let movement;
-    try {
-      await db.query("BEGIN");
-      const { rows: [device] } = await db.query(
-        `SELECT id, is_mobile, position_x, position_y
-         FROM devices
-         WHERE config_device_id = $1 AND session_id = $2
-         FOR UPDATE`,
-        [deviceid, session.id]
-      );
-
-      if (!device) {
-        await db.query("ROLLBACK");
-        return res.status(404).json({ error: "Device not found" });
-      }
-      if (!device.is_mobile) {
-        await db.query("ROLLBACK");
-        return res.status(403).json({ error: "Static devices cannot be moved" });
-      }
-      if (device.position_x === positionx && device.position_y === positiony) {
-        await db.query("ROLLBACK");
-        return res.json({
-          deviceid, sessionid: session.id, positionx, positiony, moved: false,
-        });
-      }
-
-      await db.query(
-        "UPDATE devices SET position_x = $1, position_y = $2 WHERE id = $3",
-        [positionx, positiony, device.id]
-      );
-      const { rows: [history] } = await db.query(
-        `INSERT INTO movement_history (
-           device_id, previous_x, previous_y, new_x, new_y
-         ) VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, moved_at`,
-        [device.id, device.position_x, device.position_y, positionx, positiony]
-      );
-      await db.query("COMMIT");
-
-      movement = {
-        type: "device_moved",
-        deviceid,
-        sessionid: session.id,
-        previousx: device.position_x,
-        previousy: device.position_y,
-        positionx,
-        positiony,
-        movedAt: history.moved_at,
-      };
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    } finally {
-      db.release();
-    }
-
-    broadcastToUser(req.user.id, movement);
-    res.json(movement);
-  });
-
-  router.get("/:deviceid/movements", requireAuth, async (req, res) => {
-    const { deviceid } = req.params;
-    const sessionId = parseSessionId(req.query.sessionid);
-    if (!DEVICE_ID_PATTERN.test(deviceid)) {
-      return res.status(400).json({ error: "Invalid device ID" });
-    }
-    if (Number.isNaN(sessionId)) {
-      return res.status(400).json({ error: "Invalid session ID" });
-    }
-
-    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), 1000);
-    const session = await resolveSession(pool, req.user.id, sessionId);
-    if (!session) return res.status(404).json({ error: "Session not found" });
-
-    const { rows } = await pool.query(
-      `SELECT
-         mh.id,
-         mh.previous_x AS previousx,
-         mh.previous_y AS previousy,
-         mh.new_x AS newx,
-         mh.new_y AS newy,
-         mh.moved_at AS movedat
-       FROM movement_history mh
-       JOIN devices d ON d.id = mh.device_id
-       WHERE d.config_device_id = $1
-         AND d.session_id = $2
-       ORDER BY mh.moved_at DESC
-       LIMIT $3`,
-      [deviceid, session.id, limit]
     );
     res.json(rows);
   });
