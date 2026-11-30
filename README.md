@@ -129,9 +129,10 @@ The following section describes the flow to validate Kubernetes locally on the s
 
 ```
 minikube start -p ece1779 --driver=docker --cpus=4 --memory=6g
+minikube addons enable metrics-server -p ece1779
 ```
 
-This command would create the cluster named `ece1779` using Docker Desktop as the driver with 4 allocated CPU cores and 6 GB of RAM. The status of the cluster could then be confirmed using `minikube status -p ece1779`. `kubectl` could then be configured to use the context of this cluster and be capable of viewing see the `Ready` status:
+This command would create the cluster named `ece1779` using Docker Desktop as the driver with 4 allocated CPU cores and 6 GB of RAM. The second command helps enable the metrics server to support running HPA. To ensure that metrics-server is enabled reference `minikube addons list -p ece1779` to verify. The status of the cluster could then be confirmed using `minikube status -p ece1779`. `kubectl` could then be configured to use the context of this cluster and be capable of viewing see the `Ready` status:
 
 ```
 kubectl config use-context ece1779
