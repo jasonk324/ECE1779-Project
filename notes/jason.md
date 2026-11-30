@@ -5,3 +5,4 @@
 - Stateful application for databases
 - StatefulSets in K8 
 - Maybe use serverless backend FaaS to run database saving as a cronjob 
+

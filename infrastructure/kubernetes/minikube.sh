@@ -18,7 +18,9 @@ minikube addons enable metrics-server -p "$PROFILE" >/dev/null   # required by t
 echo "==> Building images and loading them into minikube"
 docker build -t ece1779-api:2.0 -f "$ROOT/backend/Dockerfile" "$ROOT"
 docker build -t ece1779-ui:2.0 -f "$ROOT/frontend/Dockerfile" "$ROOT"
-minikube image load -p "$PROFILE" --overwrite=true ece1779-api:2.0 ece1779-ui:2.0
+# minikube image load -p "$PROFILE" --overwrite=true ece1779-api:2.0 ece1779-ui:2.0
+minikube image load -p "$PROFILE" --overwrite=true ece1779-api:2.0
+minikube image load -p "$PROFILE" --overwrite=true ece1779-ui:2.0
 
 ./deploy.sh
 

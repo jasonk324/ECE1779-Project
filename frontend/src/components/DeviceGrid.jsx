@@ -10,8 +10,6 @@ export function DeviceGrid() {
     devices,
     loading,
     error,
-    movementError,
-    setMovementError,
     boardHeight,
     connectionStatus,
   } = useData();
@@ -31,7 +29,7 @@ export function DeviceGrid() {
           Devices & Telemetry
         </h2>
         <p className="text-sm text-slate-500">
-          {devices.length} devices · positions, readings, and movement controls
+          {devices.length} devices
         </p>
 
         {/* WebSocket connection status */}
@@ -58,18 +56,6 @@ export function DeviceGrid() {
         </p>
       )}
 
-      {movementError && (
-        <div className="mb-3 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">
-          <span>{movementError}</span>
-          <button
-            type="button"
-            onClick={() => setMovementError(null)}
-            className="font-semibold"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Scrollable two-column device list */}
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">

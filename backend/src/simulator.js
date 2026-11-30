@@ -28,7 +28,7 @@ const generators = {
   r: () => Math.round(Math.random() * 10000) / 100,
   "2d": () => ({ x: randomInt(0, 100), y: randomInt(0, 100) }),
   i: () => randomInt(0, 100),
-  s: () => ["idle", "moving", "error"][randomInt(0, 2)],
+  s: () => ["idle", "active", "error"][randomInt(0, 2)],
   b: () => Math.random() < 0.5,
 };
 
@@ -51,7 +51,6 @@ function parseRequest(body = {}) {
   const {
     deviceid,
     devicename,
-    ismobile,
     positionx,
     positiony,
     updateintervalseconds,
@@ -63,9 +62,6 @@ function parseRequest(body = {}) {
   }
   if (typeof devicename !== "string" || !devicename.trim()) {
     return { error: "Device name is required" };
-  }
-  if (typeof ismobile !== "boolean") {
-    return { error: "Device type must be either static or mobile" };
   }
   if (!Number.isSafeInteger(positionx) || positionx < 0) {
     return { error: "X position must be a non-negative integer" };
@@ -119,7 +115,6 @@ function parseRequest(body = {}) {
     config: {
       deviceid,
       devicename: devicename.trim(),
-      ismobile,
       positionx,
       positiony,
       updateintervalseconds,

@@ -6,8 +6,6 @@ import { DeviceGrid } from "../components/DeviceGrid";
 function Home() {
   const { sessionId, devices } = useData();
 
-  const mobileCount = devices.filter((device) => device.ismobile).length;
-  const staticCount = devices.length - mobileCount;
 
   return (
     <main className="mx-auto w-full max-w-screen-2xl p-4 md:p-6">
@@ -22,7 +20,7 @@ function Home() {
         </h1>
 
         <p className="mt-1 text-sm text-slate-500">
-          {devices.length} devices · {mobileCount} mobile · {staticCount} static
+          {devices.length} devices
         </p>
       </header>
 

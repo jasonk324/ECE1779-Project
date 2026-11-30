@@ -91,11 +91,7 @@ export function HomeEnv() {
                           type="button"
                           onClick={() => openDevice(device.deviceid)}
                           title={`${device.devicename} (${device.deviceid})`}
-                          className={`h-5 w-5 rounded-full border-2 border-white shadow-sm ${
-                            device.ismobile
-                              ? "bg-blue-600 hover:bg-blue-800"
-                              : "bg-slate-600 hover:bg-slate-800"
-                          }`}
+                          className="h-5 w-5 rounded-full border-2 border-white bg-slate-600 shadow-sm hover:bg-slate-800"
                         />
                       ))}
                     </div>
@@ -107,18 +103,7 @@ export function HomeEnv() {
         </div>
       </div>
 
-      {/* Legend */}
       <div className="mt-4 flex flex-wrap gap-5 text-sm text-slate-600">
-        <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded-full bg-blue-600" />
-          Mobile device
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="h-3 w-3 rounded-full bg-slate-600" />
-          Static device
-        </div>
-
         <div className="flex items-center gap-2">
           <span className="flex h-4 w-4 items-center justify-center rounded-sm bg-black text-[9px] font-bold text-white">
             5
