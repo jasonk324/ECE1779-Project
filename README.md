@@ -193,7 +193,7 @@ kubectl get svc ui
 
 ## Deployment Information
 
-Live URL for application on DigitalOcean: 
+Live URL for application on DigitalOcean: http://152.42.144.238/
 
 ## AI Assistance & Verification 
 

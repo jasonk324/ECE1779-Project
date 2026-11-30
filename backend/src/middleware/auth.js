@@ -32,7 +32,7 @@ export function getCookie(req, name) {
 
 export function setAuthCookie(res, token) {
   const maxAge = 7 * 24 * 60 * 60;
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const secure = process.env.COOKIE_SECURE === "true" ? "; Secure" : "";
   res.setHeader(
     "Set-Cookie",
     `${AUTH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`
@@ -40,12 +40,29 @@ export function setAuthCookie(res, token) {
 }
 
 export function clearAuthCookie(res) {
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  const secure = process.env.COOKIE_SECURE === "true" ? "; Secure" : "";
   res.setHeader(
     "Set-Cookie",
     `${AUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
   );
 }
+
+// export function setAuthCookie(res, token) {
+//   const maxAge = 7 * 24 * 60 * 60;
+//   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+//   res.setHeader(
+//     "Set-Cookie",
+//     `${AUTH_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`
+//   );
+// }
+
+// export function clearAuthCookie(res) {
+//   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+//   res.setHeader(
+//     "Set-Cookie",
+//     `${AUTH_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
+//   );
+// }
 
 export function createRequireAuth(pool) {
   return async function requireAuth(req, res, next) {
