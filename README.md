@@ -143,26 +143,20 @@ After setting up the cluster the frontend and backend images could be built by f
 
 ```
 docker build -t ece1779-api:2.0 -f backend/Dockerfile .
-docker build -t ece1779-ui:2.0 -f frontend/Dockerfile .
+docker build -t ece1779-api:ui:2.0 -f frontend/Dockerfile .
 ```
 
 To verify that the application images were created could be done using `docker images`. The images could then be transferred into minikube using:
 
 ```
 minikube image load -p ece1779 --overwrite=true ece1779-api:2.0
-minikube image load -p ece1779 --overwrite=true ece1779-ui:2.0
+minikube image load -p ece1779 --overwrite=true ece1779-api:ui:2.0
 ```
 
-To verify that the images were successfully transferred could be done using `minikube image ls -p ece1779`. Afterwards, the images could be deployed locally by first navigating to:
+To verify that the images were successfully transferred could be done using `minikube image ls -p ece1779`. Afterwards, the images could be deployed locally by using `git bash` to execute the following shell script:
 
 ```
-cd infrastructure/kubernetes
-```
-
-Then using `git bash` could execute the following shell script:
-
-```
-bash -x ./deploy.sh
+bash -x infrastructure/minikube/deploy.sh
 ```
 
 This script contains all the needed commands to the create the project in the correct dependency order. This include: creating the PostgreSQL ConfigMap and then Secret, simulator authentication secret, postgreSQl PVC, deploying the database, deploying all the backend services (MQTT, ingestor, API and simulator), deploying the frontend and lately Prometheus. Telemetry on each of the pods could be monitored using:
@@ -188,12 +182,107 @@ kubectl get svc ui
 
 #### Demonstrating Database Persistence
 
-#### HPA Scaling 
+The most effective method 
 
+#### Horizontal Pod Autoscaling (HPA)
+
+Within `infrastrcuture/minikube/ingestor.yaml`, specifies that HPA scaling behavior and can be reviewed using:
+
+```
+kubectl get hpa
+kubectl describe hpa ingestor
+```
+
+To assess this functionality the most simplistic method is navigating to the UI, reviewing the "Simulate" tab and simulating over 2000+ devices. Going into the system page afterwards, the system information can be reviewed and the number of ingestors will gradually increase to accomodate the new device connections as they get created.
 
 ## Deployment Information
 
-Live URL for application on DigitalOcean: http://152.42.144.238/
+Live URL on DigitalOcean: http://152.42.144.238/
+
+After validating the application locally with Minikube, the project was deployed onto DigitalOcean Kubernetes (DOKS). Although a majority of the project could be directly ported over directly a few modifications specifically with respect to some of the `/yaml` files in the `/infrastructure` location required edits. Hence the simplistic solution to this was to maintain separately:
+
+- `/infrastrcuture/minikube`: For local minikube development
+- `/infrastructure/digital_ocean_kubernetes`: To deploy to cloud containing minor modifications from the minikube folder
+
+### Authenticating and Intializing DigitalOcean Kubernetes
+
+The initial steps to get the project deployed was intializing and authenticating DigitalOcean CLI and Authentication. To do this a personal API token was created in DigitalOcean using Full Access and then initialized using the following:
+
+```
+doctl auth init
+doctl account get
+```
+
+Afterwards within the DigitalOcean dashboard a Kubernetes Cluster was created and named "ece1799-final-project" located in Toronto (TOR1) with 2 viritual CPU cores and 4GB of RAM on Kubernetes version 1.37.2-do.0. Afterwards, the cluster could be inspected using doctl using:
+
+```
+doctl kubernetes cluster list 
+doctl kubernetes cluster get ece1779-final-cluster
+```
+
+This process provide `doctl` communication with DigitalOcean but afterwards a separate Kubernetes configuration is needed to allow `kubectl` access to the remote cluster. This was done using:
+
+```
+doctl kubernetes cluster kubeconfig save ece1779-final-cluster
+
+# To further verify
+kubectl config get-contexts
+kubectl config current-context
+kubectl get nodes
+```
+
+By this point kubectl was configured with the `do-fra1-ece1779-final-cluster` context and `get nodes` reported `Ready` status to proceed with deployment.
+
+### Conatiner Registry
+
+Unlike Minikube, the images cannot be access directly from Docker images that were built locally on the system. Therefore, DigitalOcean Conatiner Registry (DOCR) was used to host the application images created locally. Navigating into the DigitalOcean dashboard, the container registry section was accessed and `ece1779-registry` was created using 500MiB of storage (final images required 170.33MiB). The registry was then authenticated in `doctl` using:
+
+```
+doctl registry login 
+
+# To further verify 
+doctl registry get 
+doctl reigstry repository list
+```
+
+Recall, within the Development Guide section on Minikube the images for the backend and frontend were built, this can be reviewed using:
+
+```
+docker image ls
+```
+
+This means the images could then be pusheh to the remote registry using:
+
+```
+docker push registry.digitalocean.com/ece1779-registry/ece1779-api:2.0
+docker push registry.digitalocean.com/ece1779-registry/ece1779-api:ui-2.0
+
+# To further verify 
+doctl registry repository list
+doctl registry repository list-tags ece1779-api
+```
+
+### Configuring Persistent Storage
+
+For local Minikube development, PostgreSQL used a Kubernetes PersistentVolumneClaim but for DigitalOcean uses Volumnes Block Storage. This was created using the DigitalOcean dashboard and set to 5GB which could be inspected using:
+
+```
+kubectl get storageclass
+```
+
+The `infrastrcture/digital_ocean_kubernetes/pvc.yaml` was also changed from Minikube to use storage class `do-block-storage-retain`. The database could then be configured using `backend/db/init.sql`:
+
+```
+kubectl create configmap postgres-init --from-file=init.sql="$ROOT/backend/db/init.sql" --dry-run=client -o yaml | kubectl apply -f -
+```
+
+### Deploy to Application Services 
+
+The final deployment could then be completed using the `deploy.sh` script which will create configure all the needed project the same as with Minikube.
+
+```
+bash infrastructure/digital_ocean_kubernetes/deploy.sh
+```
 
 ## AI Assistance & Verification 
 
