@@ -83,12 +83,6 @@ class LocalSessionCookiePolicy(http.cookiejar.DefaultCookiePolicy):
         return super().return_ok_secure(cookie, request)
 
 
-class ApiRequestError(RuntimeError):
-    def __init__(self, status: int, message: str):
-        super().__init__(message)
-        self.status = status
-
-
 class ApiClient:
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
@@ -117,7 +111,7 @@ class ApiClient:
                 detail = json.loads(error.read().decode("utf-8")).get("error")
             except (ValueError, AttributeError):
                 detail = None
-            raise ApiRequestError(error.code, detail or f"HTTP request failed ({error.code})") from error
+            raise RuntimeError(detail or f"HTTP request failed ({error.code})") from error
         except (URLError, TimeoutError) as error:
             raise RuntimeError(f"Could not reach the API: {error}") from error
 
@@ -262,15 +256,8 @@ def main() -> int:
                     elif args.transport == "gateway":
                         if time.time() * 1000 >= registered["expires"] - 30_000:
                             registered = register_with_gateway()
-                        try:
-                            api.request("POST", "/device-gateway/readings", {"readings": readings},
-                                        token=registered["token"])
-                        except ApiRequestError as error:
-                            if error.status != 401:
-                                raise
-                            registered = register_with_gateway()
-                            api.request("POST", "/device-gateway/readings", {"readings": readings},
-                                        token=registered["token"])
+                        api.request("POST", "/device-gateway/readings", {"readings": readings},
+                                    token=registered["token"])
                     else:
                         api.request("POST", endpoint, {"readings": readings})
                     for path in consumed_paths:

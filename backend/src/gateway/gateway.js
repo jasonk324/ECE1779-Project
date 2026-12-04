@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import express from "express";
 import mqtt from "mqtt";
 
@@ -6,11 +6,13 @@ const manager = new URL(process.env.MANAGER_URL || "http://api:3000");
 const telemetryTopic = /^devices\/[1-9]\d*\/[a-zA-Z0-9_-]{1,100}\/telemetry$/;
 const grantLifetimeMs = 60 * 60 * 1000;
 const maxPayload = 256 * 1024;
-const maxSessions = 10000;
-const sessions = new Map();
+const signingKey = Buffer.from(process.env.GATEWAY_SIGNING_KEY || "", "base64");
 
 if (!process.env.MQTT_URL) {
   throw new Error("MQTT_URL is required");
+}
+if (signingKey.length !== 32) {
+  throw new Error("GATEWAY_SIGNING_KEY must contain 32 base64-encoded bytes");
 }
 
 const upstream = mqtt.connect(process.env.MQTT_URL, {
@@ -19,23 +21,24 @@ const upstream = mqtt.connect(process.env.MQTT_URL, {
 });
 upstream.on("error", (error) => console.error("Upstream MQTT:", error.message));
 
-setInterval(() => {
-  const now = Date.now();
-  for (const [token, session] of sessions) {
-    if (session.expires <= now) sessions.delete(token);
-  }
-}, 60000).unref();
+function signGrant(payload) {
+  return createHmac("sha256", signingKey).update(payload).digest();
+}
 
 function issueGrant(topic) {
-  const token = randomBytes(32).toString("base64url");
   const expires = Date.now() + grantLifetimeMs;
-  sessions.set(token, { topic, expires });
-  return { token, expires };
+  const payload = Buffer.from(JSON.stringify({ topic, expires })).toString("base64url");
+  return { token: `${payload}.${signGrant(payload).toString("base64url")}`, expires };
 }
 
 function verifyGrant(token) {
-  const grant = sessions.get(token);
-  return grant && grant.expires > Date.now() ? grant : null;
+  if (!/^[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const [payload, encodedSignature] = token.split(".");
+  const signature = Buffer.from(encodedSignature, "base64url");
+  if (!timingSafeEqual(signature, signGrant(payload))) return null;
+
+  const grant = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+  return grant.expires > Date.now() ? grant : null;
 }
 
 function managerRequest(path, body, cookie) {
@@ -78,9 +81,6 @@ app.post("/device-gateway/register", async (req, res) => {
     const topic = details.mqtt?.topic;
     if (typeof topic !== "string" || !telemetryTopic.test(topic)) {
       return res.status(502).json({ error: "Manager did not return a telemetry topic" });
-    }
-    if (sessions.size >= maxSessions) {
-      return res.status(503).json({ error: "Device gateway is at session capacity" });
     }
     const grant = issueGrant(topic);
     return res.status(201).json({

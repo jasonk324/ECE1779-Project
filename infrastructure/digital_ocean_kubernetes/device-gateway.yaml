@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: gateway
-          image: registry.digitalocean.com/ece1779-registry/ece1779-api:gateway-3.0
+          image: registry.digitalocean.com/ece1779-registry/ece1779-api:gateway-4.0
           ports:
             - name: http
               containerPort: 8080
@@ -25,6 +25,11 @@ spec:
               value: http://api:3000
             - name: MQTT_URL
               value: mqtt://mqtt:1883
+            - name: GATEWAY_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: device-gateway-signing
+                  key: signing-key
           readinessProbe:
             httpGet:
               path: /healthz
