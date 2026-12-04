@@ -81,7 +81,7 @@ export default function App() {
           <Route path="/home" element={<PrivateRoute><Home /></PrivateRoute>} />
           <Route path="/device/:deviceId" element={<PrivateRoute><Device /></PrivateRoute>} />
           <Route path="/devices" element={<PrivateRoute><Devices /></PrivateRoute>} />
-          <Route path="/create_device" element={<PrivateRoute><CreateDevice /></PrivateRoute>} />
+          <Route path="/create_device" element={<PrivateRoute><CreateDevice onNotification={addNotification} /></PrivateRoute>} />
           <Route path="/system" element={<PrivateRoute><System onNotification={addNotification} /></PrivateRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

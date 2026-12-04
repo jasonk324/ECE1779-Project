@@ -2,7 +2,7 @@ import { useData } from "../context/DataContext";
 import { CreateForm } from "../components/CreateForm";
 import { DeviceList } from "../components/DeviceList";
 
-export function CreateDevice() {
+export function CreateDevice({ onNotification }) {
   const { sessionId } = useData();
 
   return (
@@ -19,7 +19,7 @@ export function CreateDevice() {
         )}
       </header>
 
-      <CreateForm />
+      <CreateForm onNotification={onNotification} />
       <DeviceList />
     </main>
   );

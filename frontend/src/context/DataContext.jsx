@@ -409,6 +409,7 @@ export function DataProvider({ children }) {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
       await fetchSimulations();
+      return true;
     } catch (err) {
       setSimulationFormError(err.message);
     } finally {

@@ -12,7 +12,7 @@ const sensorTypes = [
 const inputClass = "mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const labelClass = "block text-sm font-medium text-gray-700";
 
-export function CreateForm() {
+export function CreateForm({ onNotification }) {
   const {
     simulationForm,
     setSimulationField,
@@ -25,10 +25,16 @@ export function CreateForm() {
     downloadSimulationConfig,
   } = useData();
 
+  async function handleSubmit(event) {
+    if (await startSimulation(event)) {
+      onNotification?.("Simulation request accepted. Devices are being registered.");
+    }
+  }
+
   return (
     <form
       className="w-full space-y-6"
-      onSubmit={startSimulation}
+      onSubmit={handleSubmit}
     >
       {/* Device Configuration */}
       <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
