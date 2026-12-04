@@ -1,0 +1,72 @@
+# Ingestion workers. The broker load-balances telemetry across replicas via a shared
+# subscription, and the HorizontalPodAutoscaler adds replicas as CPU load rises.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingester
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ingester
+  template:
+    metadata:
+      labels:
+        app: ingester
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: ingester
+          image: registry.digitalocean.com/ece1779-registry/ece1779-api:2.0
+          imagePullPolicy: IfNotPresent
+          command: ["node"]
+          args: ["src/ingester.js"]
+          env:
+            - name: PORT
+              value: "5000"
+            - name: MQTT_URL
+              value: mqtt://mqtt:1883
+          envFrom:
+            - secretRef:
+                name: postgres-connection
+          ports:
+            - name: http
+              containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ingester
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ingester
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

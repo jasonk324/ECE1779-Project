@@ -108,7 +108,7 @@ function Register() {
                   placeholder="Choose a username"
                   minLength={3}
                   maxLength={32}
-                  pattern="[a-zA-Z0-9_-]{3,32}"
+                  pattern="[a-zA-Z0-9_\\-]{3,32}"
                   title="Use 3-32 letters, numbers, underscores, or hyphens."
                   autoComplete="username"
                   required

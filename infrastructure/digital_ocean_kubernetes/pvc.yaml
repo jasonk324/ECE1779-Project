@@ -1,0 +1,13 @@
+# Persistent PostgreSQL volume on DigitalOcean Block Storage.
+# Retain prevents the backing volume from being automatically deleted if the PVC is deleted.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+spec:
+  storageClassName: do-block-storage-retain
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
