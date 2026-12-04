@@ -1,0 +1,114 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: readings-retention-defaults
+data:
+  RETENTION_HOURS: "24"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: readings-retention
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 540
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          containers:
+            - name: cleanup
+              image: postgres:17
+              envFrom:
+                - secretRef:
+                    name: postgres-connection
+              env:
+                - name: RETENTION_HOURS
+                  valueFrom:
+                    configMapKeyRef:
+                      name: readings-retention-defaults
+                      key: RETENTION_HOURS
+                - name: PGCONNECT_TIMEOUT
+                  value: "5"
+                - name: PGOPTIONS
+                  value: "-c lock_timeout=1s -c statement_timeout=10s"
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 32Mi
+                limits:
+                  cpu: 250m
+                  memory: 64Mi
+              command:
+                - /bin/sh
+                - -eu
+                - -c
+              args:
+                - |
+                  case "$RETENTION_HOURS" in
+                    ''|0*|*[!0-9]*)
+                      echo 'RETENTION_HOURS must be a positive whole number without leading zeroes' >&2
+                      exit 1
+                      ;;
+                  esac
+                  if [ "${#RETENTION_HOURS}" -gt 3 ] || [ "$RETENTION_HOURS" -gt 400 ]; then
+                    echo 'RETENTION_HOURS must not exceed 400' >&2
+                    exit 1
+                  fi
+
+                  cutoff=$(psql -X -w -At -v ON_ERROR_STOP=1 -v hours="$RETENTION_HOURS" <<'SQL'
+                  SELECT to_regclass('readings_retention') IS NOT NULL AS has_policy_table \gset
+                  \if :has_policy_table
+                  SELECT now() - make_interval(hours => COALESCE(
+                    (SELECT hours FROM readings_retention WHERE singleton), :'hours'::integer
+                  ));
+                  \else
+                  SELECT now() - make_interval(hours => :'hours'::integer);
+                  \endif
+                  SQL
+                  )
+                  echo "Deleting sensor readings recorded before $cutoff"
+
+                  total=0
+                  batch=0
+                  while [ "$batch" -lt 40 ]; do
+                    # Each psql invocation commits one batch before the next starts.
+                    # Probe the existing (sensor_id, recorded_at) index for each sensor.
+                    deleted=$(psql -X -w -At -v ON_ERROR_STOP=1 -v cutoff="$cutoff" <<'SQL'
+                  WITH deleted AS (
+                    DELETE FROM sensor_readings
+                    WHERE ctid = ANY (ARRAY(
+                      SELECT expired.reading_tid
+                      FROM sensor_info AS sensor
+                      CROSS JOIN LATERAL (
+                        SELECT reading.ctid AS reading_tid
+                        FROM sensor_readings AS reading
+                        WHERE reading.sensor_id = sensor.id
+                          AND reading.recorded_at < :'cutoff'::timestamptz
+                        ORDER BY reading.recorded_at
+                        LIMIT 10000
+                        FOR UPDATE SKIP LOCKED
+                      ) AS expired
+                      LIMIT 10000
+                    ))
+                    RETURNING 1
+                  )
+                  SELECT count(*) FROM deleted;
+                  SQL
+                    )
+                    total=$((total + deleted))
+                    batch=$((batch + 1))
+                    echo "Batch $batch deleted $deleted readings (total $total)"
+                    if [ "$deleted" -lt 10000 ]; then
+                      exit 0
+                    fi
+                    sleep 1
+                  done
+                  echo "Batch limit reached; the next scheduled run will continue cleanup"

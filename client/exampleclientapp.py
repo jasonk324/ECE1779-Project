@@ -3,7 +3,7 @@
 The client signs in as an application user, registers a device in one of that
 user's sessions, then publishes readings to the MQTT broker returned by the
 registration (the ingesters store them). Use --transport http to post readings
-straight to the API instead.
+straight to the API instead, or --transport gateway to send readings through the device gateway.
 """
 
 import argparse
@@ -83,18 +83,27 @@ class LocalSessionCookiePolicy(http.cookiejar.DefaultCookiePolicy):
         return super().return_ok_secure(cookie, request)
 
 
+class ApiRequestError(RuntimeError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
 class ApiClient:
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
         cookie_jar = http.cookiejar.CookieJar(policy=LocalSessionCookiePolicy())
         self.opener = build_opener(HTTPCookieProcessor(cookie_jar))
 
-    def request(self, method: str, path: str, payload: dict | None = None):
+    def request(self, method: str, path: str, payload: dict | None = None, token: str | None = None):
         body = None if payload is None else json.dumps(payload).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
         request = Request(
             f"{self.base_url}{path}",
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers=headers,
             method=method,
         )
         try:
@@ -108,7 +117,7 @@ class ApiClient:
                 detail = json.loads(error.read().decode("utf-8")).get("error")
             except (ValueError, AttributeError):
                 detail = None
-            raise RuntimeError(detail or f"HTTP request failed ({error.code})") from error
+            raise ApiRequestError(error.code, detail or f"HTTP request failed ({error.code})") from error
         except (URLError, TimeoutError) as error:
             raise RuntimeError(f"Could not reach the API: {error}") from error
 
@@ -171,6 +180,8 @@ class MqttPublisher:
         info.wait_for_publish(MQTT_PUBLISH_TIMEOUT_SECONDS)
         if not info.is_published():
             raise RuntimeError("MQTT broker did not acknowledge the readings")
+        if info.rc != 0:
+            raise RuntimeError(f"MQTT publish failed ({info.rc})")
 
     def close(self) -> None:
         self.client.loop_stop()
@@ -185,21 +196,25 @@ def main() -> int:
     parser.add_argument("--password")
     parser.add_argument("--session-id", type=int)
     parser.add_argument("--count", type=int, help="Number of reading batches (default: run until stopped)")
-    parser.add_argument("--transport", choices=("mqtt", "http"), default="mqtt",
-                        help="Send readings over MQTT to the ingesters (default) or HTTP to the API")
+    parser.add_argument("--transport", choices=("mqtt", "http", "gateway"), default="mqtt",
+                        help="Use internal MQTT (default), the manager's HTTP API, or the HTTP device gateway")
     parser.add_argument("--mqtt-url", help="Override the MQTT endpoint returned by registration")
     args = parser.parse_args()
 
     if args.count is not None and args.count < 1:
         parser.error("--count must be at least 1")
+    if args.transport == "gateway" and args.mqtt_url:
+        parser.error("Gateway mode sends readings over HTTP and does not use --mqtt-url")
 
     try:
         config = load_config(args.config)
         username = args.username or input("Username: ").strip()
         password = args.password or getpass.getpass("Password: ")
         api = ApiClient(args.api_url)
-        authenticate(api, username, password)
-        session_id = choose_session(api, args.session_id)
+        session_id = args.session_id
+        if args.transport != "gateway":
+            authenticate(api, username, password)
+            session_id = choose_session(api, session_id)
 
         registration = {
             "sessionid": session_id,
@@ -218,7 +233,17 @@ def main() -> int:
                 for sensor in config["sensors"]
             ],
         }
-        registered = api.request("POST", "/api/devices/register", registration)
+        def register_with_gateway():
+            return api.request("POST", "/device-gateway/register", {
+                "username": username, "password": password, "device": registration,
+            })
+
+        if args.transport == "gateway":
+            registered = register_with_gateway()
+            session_id = registered["sessionid"]
+            registration["sessionid"] = session_id
+        else:
+            registered = api.request("POST", "/api/devices/register", registration)
         print(f"Registered {config['deviceid']} in session {session_id}.")
 
         publisher = None
@@ -234,6 +259,18 @@ def main() -> int:
                 if readings:
                     if publisher:
                         publisher.send(readings)
+                    elif args.transport == "gateway":
+                        if time.time() * 1000 >= registered["expires"] - 30_000:
+                            registered = register_with_gateway()
+                        try:
+                            api.request("POST", "/device-gateway/readings", {"readings": readings},
+                                        token=registered["token"])
+                        except ApiRequestError as error:
+                            if error.status != 401:
+                                raise
+                            registered = register_with_gateway()
+                            api.request("POST", "/device-gateway/readings", {"readings": readings},
+                                        token=registered["token"])
                     else:
                         api.request("POST", endpoint, {"readings": readings})
                     for path in consumed_paths:

@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: device-gateway
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: device-gateway
+  template:
+    metadata:
+      labels:
+        app: device-gateway
+    spec:
+      containers:
+        - name: gateway
+          image: registry.digitalocean.com/ece1779-registry/ece1779-api:gateway-3.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: MANAGER_URL
+              value: http://api:3000
+            - name: MQTT_URL
+              value: mqtt://mqtt:1883
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: device-gateway
+spec:
+  type: LoadBalancer
+  selector:
+    app: device-gateway
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
