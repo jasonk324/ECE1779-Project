@@ -164,6 +164,7 @@ export function Device() {
     setSelectedSensor,
     deviceReadings,
     deviceReadingsError,
+    deleteDevice,
   } = useData();
 
   useEffect(() => {
@@ -219,6 +220,21 @@ export function Device() {
           <h1 className="text-2xl font-bold text-slate-900">{device.devicename}</h1>
           <p className="mt-1 text-sm text-slate-500"><code>{device.deviceid}</code> · Session {sessionId}</p>
         </div>
+        <button
+          type="button"
+          onClick={async () => {
+            if (!window.confirm(`Delete ${device.deviceid}? Its sensors and all of its readings will be removed.`)) return;
+            try {
+              await deleteDevice(device.deviceid);
+              navigate("/devices");
+            } catch (err) {
+              window.alert(`Delete failed: ${err.message}`);
+            }
+          }}
+          className="w-fit cursor-pointer rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50"
+        >
+          Delete device
+        </button>
       </header>
 
       {/* Device information */}
