@@ -75,7 +75,6 @@ The primary telemety flow of data within this architecture is made to service da
 4. **PostgreSQL** initiates a MQTT event to notify the manager API
 5. **Manager API** detects the change and users websockets to notify frontend
 6. **Frontend** recieves update from the manager to display the change in data
-7. **Client App** TODO - Abdi
 
 This flow helps decouple the data ingestion flow from the manager so that data ingestion can be easily **scaled indepedently** of the manager's adminstrative services for the user interface. This Each of the services are made available using the following internal endpoints:
 
@@ -168,10 +167,6 @@ Prometheus provides infrastructure metrics for the Manager API, Simulator, and I
 | Metrics endpoint    | `/metrics/prometheus`            |
 | Discovery mechanism | Kubernetes Pod service discovery |
 | Retention           | 24 hours / 256 MB                |
-
-#### Client Application
-
-TODO - Abdi
 
 #### PostgreSQL Database Scheme
 
@@ -421,21 +416,7 @@ minikube tunnel -p ece1779
 kubectl get svc ui
 ```
 
-### Validating Components
-
-Our verification scripts for DigitalOcean are in the `helper_scripts` folder. The folder contains scripts for different checks, along with a main `choose.py` script that lets you use the up and down arrows to select a script and press Enter to run it.
-
-```
-python helper_scripts/choose.py
-```
-
-#### Demonstrating Database Persistence
-
-To test persistence, we used `start_stop_postgres_script.py` to stop the PostgreSQL pod while readings were coming in. Once new readings stopped appearing, we restarted the pod and refreshed the site. Readings from before the shutdown were still there because PostgreSQL came back up with the same volume.
-
-#### Horizontal Pod Autoscaling (HPA)
-
-To test autoscaling, we used `auto_scale_combined.py` to clear old devices and readings if needed and wait for the ingester count to return to two. We then started a simulation from the UI and used the script’s HPA output to watch CPU usage and see the number of ingesters go up.
+### Checking Autoscaling in Minikube
 
 Within `infrastrcuture/minikube/ingestor.yaml`, specifies that HPA scaling behavior and can be reviewed using:
 
@@ -534,6 +515,22 @@ The final deployment could then be completed using the `deploy.sh` script which 
 ```
 bash infrastructure/digital_ocean_kubernetes/deploy.sh
 ```
+
+### Validating the DigitalOcean Deployment
+
+Our verification scripts for DigitalOcean are in the `helper_scripts` folder. The folder contains scripts for different checks, along with a main `choose.py` script that lets you use the up and down arrows to select a script and press Enter to run it.
+
+```
+python helper_scripts/choose.py
+```
+
+#### Demonstrating Database Persistence
+
+To test persistence, we used `start_stop_postgres_script.py` to stop the PostgreSQL pod while readings were coming in. Once new readings stopped appearing, we restarted the pod and refreshed the site. Readings from before the shutdown were still there because PostgreSQL came back up with the same volume.
+
+#### Horizontal Pod Autoscaling (HPA)
+
+To test autoscaling, we used `auto_scale_combined.py` to clear old devices and readings if needed and wait for the ingester count to return to two. We then started a simulation from the UI and used the script’s HPA output to watch CPU usage and see the number of ingesters go up.
 
 ### AI Assistance & Verification
 
