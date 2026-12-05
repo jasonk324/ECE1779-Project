@@ -96,12 +96,7 @@ function Login() {
             </Link>
           </p>
         </div>
-
-        <div className="mt-6 rounded-lg bg-slate-50 p-4">
-          <p className="mb-2 text-xs font-semibold text-slate-600">DEVELOPMENT CREDENTIALS</p>
-          <p className="text-xs text-slate-500">test / test123</p>
-          <p className="mt-1 text-xs text-slate-500">Enter these manually to sign in.</p>
-        </div>
+        
       </div>
     </main>
   );

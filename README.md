@@ -25,11 +25,11 @@
 
 Workplace environments such as hospitals and warehouses are examples of institutions that depend on a wide variety of interconnected devices and use software platforms to monitor and manage their operations. However, the range of devices can be developed by different manufacturers and can operate independently of each other. As a result, there is a lack of unified view of the workplace layout that captures all the relevant real-time information that workers need to effectively do their work. A resolution method some will try to correct this is through purchasing all equipment from a single manufacturing that may offer a unified solution, but this method cannot always be practical given the need for different equipment requirements and existing infrastructure. Therefore, there is a need for a centralized platform that is capable of integrating data from a range of different systems and monitored through a single interface. 
 
-The objective of this project is to address this issue by developing a cloud-based data management platform capable of ingesting data and consolidating real-time data from independent systems. A virtualized version of the workplace environment will be created to demonstrate an example workplace floor plan and the existing devices throughout the space collecting information. By centralizing the data intake and presentation of the information this provides consumers of the information a simplified method to monitor information on a floor they are responsible and able to react sooner and more efficiently. 
-
 ---
 
 ## Objectives
+
+The objective of this project is to address this issue by developing a cloud-based data management platform capable of ingesting data and consolidating real-time data from independent systems. A virtualized version of the workplace environment will be created to demonstrate an example workplace floor plan and the existing devices throughout the space collecting information. By centralizing the data intake and presentation of the information this provides consumers of the information a simplified method to monitor information on a floor they are responsible and able to react sooner and more efficiently. 
 
 ---
 
@@ -42,6 +42,8 @@ The objective of this project is to address this issue by developing a cloud-bas
 ---
 
 ## User Guide
+
+![Image description](path/to/image.png)
 
 ---
 
@@ -143,17 +145,17 @@ After setting up the cluster the frontend and backend images could be built by f
 
 ```
 docker build -t ece1779-api:2.0 -f backend/Dockerfile .
-docker build -t ece1779-api:ui:2.0 -f frontend/Dockerfile .
+docker build -t ece1779-ui:2.0 -f frontend/Dockerfile .
 ```
 
 To verify that the application images were created could be done using `docker images`. The images could then be transferred into minikube using:
 
 ```
 minikube image load -p ece1779 --overwrite=true ece1779-api:2.0
-minikube image load -p ece1779 --overwrite=true ece1779-api:ui:2.0
+minikube image load -p ece1779 --overwrite=true ece1779-ui:2.0
 ```
 
-To verify that the images were successfully transferred could be done using `minikube image ls -p ece1779`. Afterwards, the images could be deployed locally by using `git bash` to execute the following shell script:
+To verify that the images were successfully transferred could be done using `minikube image ls -p ece1779`. Afterwards, the images could be deployed locally using the following shell script:
 
 ```
 bash -x infrastructure/minikube/deploy.sh
@@ -167,13 +169,13 @@ kubectl get pvc
 kubectl get hpa
 ```
 
-To make the project then accessible on Windows could be quickly tested using:
+To make the project then accessible on Windows and Mac could be quickly tested using (http://localhost:8081):
 
 ```
 kubectl port-forward service/ui 8081:80
 ```
 
-However, since all pods are written to use ClusterIP to test LoadBalencner of the frontend by creating a tunnel to the cluster and running the available `EXTERNAL-IP`:
+This will validate the project is working but to test the LoadBalencer component specifically, since all pods are written to use ClusterIP to test LoadBalencner of the frontend by creating a tunnel to the cluster and running the available `EXTERNAL-IP`:
 
 ```
 minikube tunnel -p ece1779
@@ -255,7 +257,7 @@ This means the images could then be pusheh to the remote registry using:
 
 ```
 docker push registry.digitalocean.com/ece1779-registry/ece1779-api:2.0
-docker push registry.digitalocean.com/ece1779-registry/ece1779-api:ui-2.0
+docker push registry.digitalocean.com/ece1779-registry/ece1779-ui-2.0
 
 # To further verify 
 doctl registry repository list

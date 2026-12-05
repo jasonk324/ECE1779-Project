@@ -12,10 +12,10 @@ const DataContext = createContext(null);
 const MIN_GRID_SIZE = 10;
 const EMPTY_SENSOR = { sensorname: "", unit: "r", unitname: "" };
 const INITIAL_SIMULATION_FORM = {
-  deviceid: "sim-device",
-  devicename: "Simulated device",
-  positionx: 2,
-  positiony: 3,
+  deviceid: "",
+  devicename: "",
+  positionx: "",
+  positiony: "",
   updateintervalseconds: 1,
   copies: 1,
   sensors: [
