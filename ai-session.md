@@ -16,7 +16,7 @@ While verifying persistence and autoscaling, we kept running the same `kubectl` 
 
 We wrote `choose.py` to keep the verification scripts accessible from one menu. We kept each script's display name and filename together in `SCRIPT_OPTIONS`, so we could add a new check without changing how the menu works.
 
-We used AI to review the `kubectl` commands in our code and suggest small adjustments. For example, during a live test, we saw the HPA raise the ingester count again after we manually set it to two. We checked the syntax for waiting on the HPA's desired replica count and changed that step so the script waits for the HPA to return to two replicas after the load stops.
+We used AI to review the `kubectl` commands in our code and suggest small adjustments. The initial AI assisted approach was to set the ingester count to two manually. Live testing showed that the HPA could raise it again. We checked the syntax for waiting on the HPA's desired replica count and changed that step so the script waits for the HPA to return to two replicas after the load stops.
 
 We ran the live checks ourselves on DigitalOcean. For persistence, we checked the site after PostgreSQL came back and looked for readings from before the shutdown. For autoscaling, we watched the HPA and the replica count while the workload was running. The scripts made those checks easier to repeat, and the live results showed us whether each workflow worked.
 
