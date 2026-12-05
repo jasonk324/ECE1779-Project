@@ -1,23 +1,18 @@
 # Device Floor Plan Data Congregation 
 
+> **Course:** ECE1779 – Introduction Cloud Computing (Fall 2026)  
+> **Deployment:** DigitalOcean Kubernetes (DOKS)  
+> **Live application:** [http://152.42.144.238/](http://152.42.144.238/)
+
 ---
 
 ## Team Information
 
-### Team Member 1
-- **Full Name**:
-- **Student Number**: 
-- **Email**:
-
-### Team Member 2
-- **Full Name**:
-- **Student Number**: 
-- **Email**:
-
-### Team Member 3
-- **Full Name**: Jason Khuu
-- **Student Number**: 500972154
-- **Email**: jason.khuu@mail.utoronto.ca
+| Team member | Student number | Preferred email |
+|---|---|---|
+| **[Team Member 1]** | [Student number] | [Active email address] |
+| **[Team Member 2]** | [Student number] | [Active email address] |
+| **Jason Khuu** | 500972154 | jason.khuu@mail.utoronto.ca |
 
 ---
 
@@ -39,11 +34,87 @@ The objective of this project is to address this issue by developing a cloud-bas
 
 ## Features
 
+### Core Features
+
+#### Session and Device Management
+
+
+
+### Advance Features
+
+#### 1. Security Enhancements (Account Registration and Authentication)
+
+User can register their own accounts and all devices and telemetry data will be directly tied to that user's credentials. When passwords are created, they are hashed using `bycrpt` before stored in the database and successful logins will create a 7-day `sid` cookie is created during successful login and is stored in the `auth_session` table so that the session can be verified without the original token. All incoming requeest get validated again the `auth_session` table and once the user logs out clears the saved cookie. Similarly, browser pages are protected such that without login a user cannot access any of the brower pages containing telemetry.
+
+#### 2. Real-Time Functionaliy
+
+The dashboard contains real-time synchronization with the database through websockets so that all information collected from the MQTT ingestors reflects in real-time. Simulated decives publish their sensor readings using `devices/{sessionID}/{deviceID}/telemetry` to the MQTT broker and telemetry is stored in PostgreSQL. During this flow, the ingestors publish events that the manager forwards to the authenticated WebSocket connection. This way newly registered devices can display their real-time information without pooling the database or a page refresh.
+
+
+#### 3. Auto-scaling and High Availability 
+
+Kubernetes Horizontal Pod Autoscaling (HPA) was used to dynamically change the number of ingestors replicas based on CPU utlization. The ingestors are deployed initially with 2 replicas and as the number of devices increases the MQTT broker load balences between them, once 70% CPU utilization is reached then a new ingestor is created to support incoming telemetry.
+
 ---
 
 ## User Guide
 
-![Image description](path/to/image.png)
+Open the application at http://152.42.144.238/
+
+### 1. Register and Login
+
+The intial page of the application will be the login page, for new users click "Create an Account" and enter account credentials. 
+
+![Login](project-images/Login.png) 
+
+![Create Account](project-images/CreateAccount.png)
+
+Once authenticated, users will be redirected to the home page. 
+
+### 2. Home and Floor View
+
+The home page provides the session ID assigned to that user's information, a 2D visualization of the floor plan layout showing where devices are positioned, and a summary of the live telemetry for each device. Using the persistent navigation bar, the user can toggle between different pages.
+
+![Home Page](project-images/Home.png)
+
+### 3. Simulate Device
+
+Using the "Simulate" button within the navigation bar, devices can be configured based on:
+
+- **Device ID**: Unique identifier for the device
+- **Device Name**: Reference name
+- **(X, Y) Position**: Position on the floor plan
+- **Updatate Interval**: How often sensor information will be retrieved 
+- **Number of Copies**: How many copies of the device to simulate
+- **Sensor Configuration**: Select specific sensor reading, data type and units.
+
+The bottom of the page also summarizes the existing sets of devices that have been created and some high-level summary metrics associated. 
+
+![Simulate](project-images/Simulate.png)
+
+### 4. Browse Devices
+
+To formally view all the indivudal devices that are connected can be reviewed in the "Devices" tab:
+
+![Devices](project-images/Devices.png)
+
+By clicking on a row item for a device, a specific telemetry page for that device will be displayed. This screen contains all static and dynamic information on the device, including the live telemetry being recieved and the health of the connection. The following image displays the static information summary along with the live metrics recieved from the system connected using web sockets.
+
+![Device1](project-images/Device1.png)
+
+The following section of the page captures the trend data of the histortic metrics information plotted using pooled data instead of web sockets since trend visualization is less latency senstaive. Further below on the same page also contains the same information but in tabular format.
+
+![Device2](project-images/Device2.png)
+
+### 5. Monitor System Information
+
+Opening the "System" page on the navigation bar will review the latency, API activity, active ingestors and their load share and database storage information.
+
+![System1](project-images/System1.png)
+
+Further down the page the user can also review the health of the additional backend components such as the manager, simulator and postgreSQL.
+
+![System2](project-images/System2.png)
 
 ---
 
