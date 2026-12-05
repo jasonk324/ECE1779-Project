@@ -164,7 +164,7 @@ function runDevice(simulation, deviceId, details) {
     protocolVersion: 5,
     clientId: `sim-${deviceId}-${randomUUID().slice(0, 8)}`,
   });
-  const device = { client, timers: [] };
+  const device = { deviceId, client, timers: [] };
   simulation.devices.push(device);
   const intervalMs = simulation.config.updateintervalseconds * 1000;
   client.on("error", (error) => {
@@ -210,9 +210,12 @@ async function startSimulation(simulation) {
     while (!simulation.stopped && next < simulation.deviceIds.length) {
       const index = next++;
       const deviceId = simulation.deviceIds[index];
+      // Skip devices that were deleted before they finished registering.
+      if (simulation.removed.has(deviceId)) continue;
       try {
         const registration = await registerDevice(simulation, deviceId, index);
         if (simulation.stopped) return;
+        if (simulation.removed.has(deviceId)) continue;
         if (!registration.mqtt?.topic) throw new Error("Registration did not return MQTT details");
         runDevice(simulation, deviceId, registration.mqtt);
         simulation.registered += 1;
@@ -237,7 +240,8 @@ function stopSimulation(simulation) {
 }
 
 function summarize(simulation) {
-  const pending = simulation.deviceIds.length - simulation.registered - simulation.failedRegistrations;
+  const activeCopies = simulation.deviceIds.length - simulation.removed.size;
+  const pending = Math.max(0, activeCopies - simulation.registered - simulation.failedRegistrations);
   const status = simulation.stopped ? "stopped"
     : pending > 0 ? "starting"
       : simulation.registered === 0 ? "failed" : "running";
@@ -247,7 +251,7 @@ function summarize(simulation) {
     sessionId: simulation.sessionId,
     status,
     config: simulation.config,
-    copies: simulation.deviceIds.length,
+    copies: activeCopies,
     registered: simulation.registered,
     failedRegistrations: simulation.failedRegistrations,
     sent: simulation.sent,
@@ -287,6 +291,7 @@ app.post("/simulations", requireManager, (req, res) => {
     id: randomUUID(),
     ...parsed,
     devices: [],
+    removed: new Set(),
     registered: 0,
     failedRegistrations: 0,
     sent: 0,
@@ -301,6 +306,48 @@ app.post("/simulations", requireManager, (req, res) => {
     simulation.lastError = error.message;
   });
   res.status(201).json(summarize(simulation));
+});
+
+// Stops every simulation in a session (used when all of the session's devices are deleted).
+app.delete("/simulations", requireManager, (req, res) => {
+  const ownerId = Number(req.query.ownerid);
+  const sessionId = Number(req.query.sessionid);
+  let stopped = 0;
+  for (const simulation of [...simulations.values()]) {
+    if (simulation.ownerId === ownerId && simulation.sessionId === sessionId) {
+      stopSimulation(simulation);
+      simulations.delete(simulation.id);
+      stopped += 1;
+    }
+  }
+  res.json({ stopped });
+});
+
+// Stops a single simulated device (used when that device is deleted). Its simulation ends
+// once no devices are left in it.
+app.delete("/simulations/devices/:deviceid", requireManager, (req, res) => {
+  const ownerId = Number(req.query.ownerid);
+  const sessionId = Number(req.query.sessionid);
+  const { deviceid } = req.params;
+  let found = false;
+  for (const simulation of [...simulations.values()]) {
+    if (simulation.ownerId !== ownerId || simulation.sessionId !== sessionId ||
+        !simulation.deviceIds.includes(deviceid) || simulation.removed.has(deviceid)) continue;
+    found = true;
+    simulation.removed.add(deviceid);
+    const index = simulation.devices.findIndex((device) => device.deviceId === deviceid);
+    if (index !== -1) {
+      const [device] = simulation.devices.splice(index, 1);
+      device.timers.forEach(clearTimeout);
+      device.client.end();
+      simulation.registered -= 1;
+    }
+    if (simulation.removed.size >= simulation.deviceIds.length) {
+      stopSimulation(simulation);
+      simulations.delete(simulation.id);
+    }
+  }
+  res.json({ stopped: found });
 });
 
 app.delete("/simulations/:id", requireManager, (req, res) => {
