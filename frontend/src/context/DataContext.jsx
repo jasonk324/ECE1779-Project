@@ -248,6 +248,14 @@ export function DataProvider({ children }) {
             });
           }
 
+          if (message.type === "device_deleted") {
+            setDevices((current) => current.filter((device) => device.deviceid !== message.deviceid));
+          }
+
+          if (message.type === "devices_cleared") {
+            setDevices([]);
+          }
+
         } catch (err) {
           console.error("Invalid WebSocket message:", err);
         }
@@ -435,6 +443,35 @@ export function DataProvider({ children }) {
     }
   }, [sessionId, fetchSimulations]);
 
+  // Deletes one device (and stops it if it belongs to a running simulation).
+  const deleteDevice = useCallback(async (deviceId) => {
+    if (!sessionId) throw new Error("No simulation session is selected.");
+    const response = await fetch(
+      `/api/devices/${encodeURIComponent(deviceId)}?sessionid=${encodeURIComponent(sessionId)}`,
+      { method: "DELETE", credentials: "include" }
+    );
+    if (response.status !== 204) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || `Request failed (${response.status})`);
+    }
+    setDevices((current) => current.filter((device) => device.deviceid !== deviceId));
+    await fetchSimulations();
+  }, [sessionId, fetchSimulations]);
+
+  // Deletes every device in the current session and stops its simulations.
+  const deleteAllDevices = useCallback(async () => {
+    if (!sessionId) throw new Error("No simulation session is selected.");
+    const response = await fetch(
+      `/api/devices?sessionid=${encodeURIComponent(sessionId)}`,
+      { method: "DELETE", credentials: "include" }
+    );
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+    setDevices([]);
+    await fetchSimulations();
+    return data;
+  }, [sessionId, fetchSimulations]);
+
   const downloadSimulationConfig = useCallback(() => {
     const config = toSimulationConfig(simulationForm);
     config.sensors = config.sensors.map((sensor, index) => ({
@@ -528,6 +565,8 @@ export function DataProvider({ children }) {
     simulationsError,
     startSimulation,
     stopSimulation,
+    deleteDevice,
+    deleteAllDevices,
     downloadSimulationConfig,
     activeDeviceId,
     setActiveDeviceId,
