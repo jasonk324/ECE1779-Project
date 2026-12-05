@@ -19,3 +19,9 @@ We wrote `choose.py` to keep the verification scripts accessible from one menu. 
 We used AI to review the `kubectl` commands in our code and suggest small adjustments. For example, during a live test, we saw the HPA raise the ingester count again after we manually set it to two. We checked the syntax for waiting on the HPA's desired replica count and changed that step so the script waits for the HPA to return to two replicas after the load stops.
 
 We ran the live checks ourselves on DigitalOcean. For persistence, we checked the site after PostgreSQL came back and looked for readings from before the shutdown. For autoscaling, we watched the HPA and the replica count while the workload was running. The scripts made those checks easier to repeat, and the live results showed us whether each workflow worked.
+
+## 3. Expanding our verification scripts
+
+Once we had a central `choose.py` menu that let us select verification scripts with the up and down arrows, we added more scripts. We wrote a cleanup script that uses `kubectl` to run a SQL query in the PostgreSQL pod. It can clear devices and their readings for one user or all users while keeping their accounts and sessions. We also added commands to check which pods were running and ready, along with a script that shows ingester CPU utilization against the HPA's target.
+
+We wrote these scripts ourselves and used AI to check command syntax where needed and suggest clear names for the entries in `SCRIPT_OPTIONS`.
