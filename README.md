@@ -74,6 +74,7 @@ The primary telemety flow of data within this architecture is made to service da
 4. **PostgreSQL** initiates a MQTT event to notify the manager API 
 5. **Manager API** detects the change and users websockets to notify frontend 
 6. **Frontend** recieves update from the manager to display the change in data
+7. **Client App** TODO - Abdi
 
 This flow helps decouple the data ingestion flow from the manager so that data ingestion can be easily **scaled indepedently** of the manager's adminstrative services for the user interface. This  Each of the services are made available using the following internal endpoints:
 
@@ -200,7 +201,7 @@ A built-in simulation page provides users a method to specify and generate virtu
 
 #### 3. Client Application 
 
-TODO - Abdi 
+Alongside the simulator, a client application is provided to demonstrate how a real device would connect to the platform. The `client/datawriter.py` script uses psutil to sample the host machine's CPU, RAM and disk usage and writes each value into an output buffer file under outputbuffs/. The `client/exampleclientapp.py` application then reads each sensor's buffer using the readbuffer path and regex defined in `client/exampleconfig.json`, registers the device and sends its readings at the configured update interval.
 
 #### 4. Sensor Telemetry Collection and Historical Data
 
@@ -423,11 +424,15 @@ minikube tunnel -p ece1779
 kubectl get svc ui
 ```
 
+### Validating Components 
+
 #### Demonstrating Database Persistence
 
-The most effective method 
+TODO - Add scripts 
 
 #### Horizontal Pod Autoscaling (HPA)
+
+TODO - Add scripts 
 
 Within `infrastrcuture/minikube/ingestor.yaml`, specifies that HPA scaling behavior and can be reviewed using:
 
