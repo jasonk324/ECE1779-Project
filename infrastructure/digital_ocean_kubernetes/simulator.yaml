@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: simulator
-          image: registry.digitalocean.com/ece1779-registry/ece1779-api:2.0
+          image: registry.digitalocean.com/ece1779-registry/ece1779-api:2.2
           imagePullPolicy: IfNotPresent
           command: ["node"]
           args: ["src/simulator.js"]
