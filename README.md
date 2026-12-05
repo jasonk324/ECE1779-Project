@@ -54,7 +54,7 @@ Aside from viewing only the real-time metrics of a device, a user can also view 
 
 #### 5. System Monitoring and Data Management 
 
-The platform includes a dedicated system monitoring dashboard that provides visibility into the health and activity of all the backend components. The user can inspect database connectivity, ingestor quantity and utilization, manager and simulator health, message processing rates, processing latency and resource utilization. Additionally, the data retention policy is displayed to show how long historical sensor readings are stored, with an automatic clean-up after a particular duration (required for submission purposes, otherwise the database on DigitalOcean would get full quickly).
+The platform includes a dedicated system monitoring dashboard that provides visibility into the health and activity of all the backend components. The user can inspect database connectivity, ingestor quantity and utilization, manager and simulator health, message processing rates, processing latency and resource utilization. Additionally, the data retention policy is displayed to show how long historical sensor readings are stored, with an automatic clean-up that runs every 10 minutes and deletes readings older than 24 hours by default (required for submission purposes, otherwise the database on DigitalOcean would get full quickly).
 
 ### Advanced Features
 
