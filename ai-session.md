@@ -9,3 +9,13 @@ When we first worked on the UI, we set up a pattern for how a page was put toget
 One example from our early UI was the grid. Both the Environment and Control pages needed to show the same floor layout, but the Control page also needed to highlight the selected agent. We reused the same `Grid` component in both places and passed in the highlight where it was needed. The grid grouped the agents by cell in one place, and `Grid_template.jsx` handled rendering. That meant we could change how the grid worked without having to make the same change on both pages.
 
 We used AI to check how we adapted those components and templates to new use cases. We showed it the templates and helpers we had already written and asked it to review the new code that reused them. We reviewed its feedback on syntax and small template adjustments, then applied the suggestions we thought were necessary.
+
+## 2. Making Kubernetes verification repeatable
+
+While verifying persistence and autoscaling, we kept running the same `kubectl` commands by hand. For persistence, we needed to stop the PostgreSQL pod, wait for it to shut down, start it again, and check that we could still see readings from before the shutdown. For autoscaling, we needed a repeatable way to get back to two ingester replicas after a run that had scaled up to eight. We made reusable verification scripts for these checks and added a `choose.py` menu so we could run each one separately.
+
+We wrote `choose.py` to keep the verification scripts accessible from one menu. We kept each script's display name and filename together in `SCRIPT_OPTIONS`, so we could add a new check without changing how the menu works.
+
+We used AI to review the `kubectl` commands in our code and suggest small adjustments. For example, during a live test, we saw the HPA raise the ingester count again after we manually set it to two. We checked the syntax for waiting on the HPA's desired replica count and changed that step so the script waits for the HPA to return to two replicas after the load stops.
+
+We ran the live checks ourselves on DigitalOcean. For persistence, we checked the site after PostgreSQL came back and looked for readings from before the shutdown. For autoscaling, we watched the HPA and the replica count while the workload was running. The scripts made those checks easier to repeat, and the live results showed us whether each workflow worked.
