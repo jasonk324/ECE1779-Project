@@ -36,11 +36,27 @@ The objective of this project is to address this issue by developing a cloud-bas
 
 ### Core Features
 
-#### Session and Device Management
+#### 1. Virtual Floor Plan and Device Visualization 
 
+The dashboard provide a visualized representation of a workplace floor where registered devices are displayed according to their allocated X and Y coordinates. Users can view device loactions, identify multiple devices on the same position and click on a device to see its specific data. This is presented next to a summary panel containing the real-time telemetry on each device. 
 
+#### 2. Device Simulation and Workload Generation
 
-### Advance Features
+A built-in simulation page provides users a method to specify and generate virtual devices and generate hypothetical value for the purpose of testing the platform's functionality at scale. User can configure, sensor specific information, update intervals and numbers of devices up to 2000 at a time. The simulator will publish its readings from the respective devices through MQTT to demonstrate a practical example of the platform's data ingestion pipeline for different numbers of devices and workloads. 
+
+#### 3. Client Application 
+
+TODO - Abdi 
+
+#### 4. Sensor Telemetry Collection and Historical Data
+
+Aside from viewing only the real-time metrics of a device a user can also view the historic data of an individual device as well. All incoming data that passes through the MQTT data ingestors are stored within a postgreSQL database which can be presented back to the user in the form of a trend graph or tabular format. 
+
+#### 5. System Monitoring and Data Management 
+
+The platform includes a dedicated system monitoring dashboard that provides visibility about the health and activity of all the backend components. The user can inspect database connectivity, ingestor quantity and utlization, manager and simulator health, message processing rates, proessing latency and resource utilization. Additionally, data retention policy is displayed to show how long historical sensor readings are stored, with an automatic clean up after a particular duration (required for submission purposes, otherwise database on DigitalOcean would get get full quickly).
+
+### Advanced Features
 
 #### 1. Security Enhancements (Account Registration and Authentication)
 
