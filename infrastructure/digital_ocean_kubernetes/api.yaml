@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
         - name: api
-          image: registry.digitalocean.com/ece1779-registry/ece1779-api:2.1
+          image: registry.digitalocean.com/ece1779-registry/ece1779-api:2.2
           imagePullPolicy: IfNotPresent
           command: ["node"]
           args: ["src/manager.js"]
