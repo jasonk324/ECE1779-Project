@@ -243,7 +243,7 @@ Kubernetes Horizontal Pod Autoscaling (HPA) was used to dynamically change the n
 
 ### 1. Register and Login
 
-The intial page of the application will be the login page, for new users click "Create an Account" and enter account credentials.
+The intial page of the application will request a login, for new users click "Create an Account" and enter account credentials.
 
 ![Login](project-images/Login.png)
 
@@ -259,7 +259,7 @@ The home page provides the session ID assigned to that user's information, a 2D 
 
 ### 3. Simulate Device
 
-Using the "Simulate" button within the navigation bar, devices can be configured based on:
+Navigating to the "Simulate" button within the navigation bar, devices can be simulated based on:
 
 - **Device ID**: Unique identifier for the device
 - **Device Name**: Reference name
@@ -268,21 +268,21 @@ Using the "Simulate" button within the navigation bar, devices can be configured
 - **Number of Copies**: How many copies of the device to simulate
 - **Sensor Configuration**: Select specific sensor reading, data type and units.
 
-The bottom of the page also summarizes the existing sets of devices that have been created and some high-level summary metrics associated.
+The bottom of the page also summarizes the existing sets of devices that have been created and high-level metrics associated.
 
 ![Simulate](project-images/Simulate.png)
 
 ### 4. Browse Devices
 
-To formally view all the indivudal devices that are connected can be reviewed in the "Devices" tab:
+The "Devices" tab will showcase all the individual devices created, from this page devices can also be deleted:
 
 ![Devices](project-images/Devices.png)
 
-By clicking on a row item for a device, a specific telemetry page for that device will be displayed. This screen contains all static and dynamic information on the device, including the live telemetry being recieved and the health of the connection. The following image displays the static information summary along with the live metrics recieved from the system connected using web sockets.
+Clicking on a specific device row will show a screen contains static and dynamic information on the device, including the live telemetry being recieved and the health of the connection.
 
 ![Device1](project-images/Device1.png)
 
-The following section of the page captures the trend data of the histortic metrics information plotted using pooled data instead of web sockets since trend visualization is less latency senstaive. Further below on the same page also contains the same information but in tabular format.
+The following part of the page captures and plots histortic metrics information using pooled data instead of web sockets. Further below on the same page also contains the same information but in tabular format.
 
 ![Device2](project-images/Device2.png)
 
@@ -306,6 +306,8 @@ There were three notable component workflows in the development process:
 2. **Full Project Docker Compose:** Building the project all together.
 3. **Minikube:** Converting the project into image format to deploy locally before putting onto cloud.
 
+The following table summarizes how each component is different at each phase:
+
 |                        | Workflow 1: Docker Backend + Local Frontend | Workflow 2: Full Docker Compose | Workflow 3: Full Minikube |
 | ---------------------- | ------------------------------------------- | ------------------------------- | ------------------------- |
 | **Frontend**           | Local Vite                                  | Docker                          | Kubernetes                |
@@ -317,27 +319,22 @@ There were three notable component workflows in the development process:
 | **Hot reload**         | Yes, frontend                               | No                              | No                        |
 | **Orchestration**      | Docker Compose                              | Docker Compose                  | Kubernetes                |
 | **HPA**                | No                                          | No                              | Yes                       |
+| **Prometheus**         | No                                          | No                              | Yes                       |
 | **Persistent storage** | Docker volume                               | Docker volume                   | Kubernetes PVC            |
 
-`Note: The following section is written and validated using Windows Operating systems. On Linux / Mac instructions can vary slightly. `
-
 ### Workflow 1: Frontend & Backend Locally
+---
 
-Developing the application practically during development stages was easier to segment the frontend and backend. As a result the backend was able to form a black box around the endpoints and by defining these components the frontend would only need to call the accurate port location and be developed mostly independently. To run the backend in detached mode (containers running in the backend) the `-d` flag was used with all container excluding the frontend:
+Frontend and backend were separate during developement, using the backend as black box for predefined endpoints. To run the backend in detached mode  the `-d` flag was used with all container excluding the frontend:
 
 ```
 docker compose -f infrastructure/compose/compose.yaml up --build -d db mqtt ingester api simulator
 ```
 
-Afterwards, a separate terminal could be used to set up the read project in development mode. This could be done by first navigating into the `frontend` folder:
+This will expose a backend API endpoint at http://localhost:3000. Afterwards, a separate terminal could be used to set up the read project in development mode. This could be done by first navigating into the `frontend` folder and the installing the correct Node.js dependencies using the existing `package.json`:
 
 ```
 cd frontend
-```
-
-Installing the correct Node.js dependencies using the existing `package.json`:
-
-```
 npm install
 ```
 
@@ -347,21 +344,22 @@ Then the frontend server could be started using:
 npm run dev
 ```
 
-Using this the server could be accessible from [http://localhost:5173](http://localhost:5173 "Hover text"). The reason, that this frontend server is capable of connecting with Docker is due to the `frontend/vite.config.js` file which container a proxy to communicate with the Express.js backend service at [http://localhost:3000](http://localhost:3000 "Hover text"). That way, within the frontend code it is capable of defining generic endpoints for APIs and specific ports do not need to be updated all throughout the project when using Docker Compose or minikube. In the end that specific backend components would also need to be updated as well was performed using:
+The frontend was then accessible using http://localhost:5173. The frontend server is able to connect connect to the backend using a proxy path in `frontend/vite.config.js` the includes the backend service at http://localhost:3000. That way, within the frontend code it is capable of defining generic endpoints for APIs and specific ports do not need to be updated when later using Docker Compose or minikube. When specific backend components would need to be updated this was done using:
 
 ```
 docker compose -f infrastructure/compose/compose.yaml up --build -d {SERVICE_NAME}
 ```
 
 ### Workflow 2: Full Project Docker Compose Locally
+---
 
-After the frontend and backend in a satisfactory state they are tested together by building the entire project at once and running all components inside Docker:
+After the frontend and backend were in a satisfactory state they are tested together by building the entire project at once and running all components inside Docker:
 
 ```
 docker compose -f infrastructure/compose/compose.yaml up --build
 ```
 
-From the browser, the frontend should then be accessible using [http://localhost:8080](http://localhost:8080 "Hover text"). Here the internal port change, instead of using the paths for the frontend defined in `frontend/view.config.js` it gets the path from `frontend/nginx.compose.conf` and points to [http://api:3000](http://api:3000 "Hover text"). These services can then be monitored using:
+From the browser, the `nginx` frontend is accessible using http://localhost:8080. In this deployment method, the frontend uses `frontend/view.config.js` it gets the backend paths from `frontend/nginx.compose.conf` to point to the backend at http://api:3000. These services can then be monitored using:
 
 ```
 docker compose -f infrastructure/compose/compose.yaml ps
@@ -374,8 +372,9 @@ docker compose -f infrastructure/compose/compose.yaml down
 ```
 
 ### Workflow 3: Minikube
+---
 
-The following section describes the flow to validate Kubernetes locally on the system, after doing the validating and testing locally, the project was then deployed onto DigitalOcean Kubernetes but during development was run locally using Minikube. To begin running a Kubernetes cluster locally, the following command was used:
+Before deploying onto DigitalOcean Kubernetes the project was first run locally using Minikube. To begin running the cluster locally, the following command was used:
 
 ```
 minikube start -p ece1779 --driver=docker --cpus=4 --memory=6g
@@ -409,7 +408,7 @@ To verify that the images were successfully transferred could be done using `min
 bash -x infrastructure/minikube/deploy.sh
 ```
 
-This script contains all the needed commands to the create the project in the correct dependency order. This include: creating the PostgreSQL ConfigMap and then Secret, simulator authentication secret, postgreSQl PVC, deploying the database, deploying all the backend services (MQTT, ingestor, API and simulator), deploying the frontend and lately Prometheus. Telemetry on each of the pods could be monitored using:
+This script contains all the needed commands to create the project in the correct dependency order and telemetry on each of the pods could be monitored using:
 
 ```
 kubectl get pods
@@ -417,29 +416,31 @@ kubectl get pvc
 kubectl get hpa
 ```
 
-To make the project then accessible on Windows and Mac could be quickly tested using (http://localhost:8081):
+To make the project then accessible on Windows and Mac could be quickly tested using port forwarding:
 
 ```
 kubectl port-forward service/ui 8081:80
 ```
 
-This will validate the project is working but to test the LoadBalencer component specifically, since all pods are written to use ClusterIP to test LoadBalencner of the frontend by creating a tunnel to the cluster and running the available `EXTERNAL-IP`:
+This will expose the project on http://localhost:8081. This will validate the project is working but to test the LoadBalencer component specifically, could be done by creating a tunnel to the cluster and running the available `EXTERNAL-IP`:
 
 ```
 minikube tunnel -p ece1779
 kubectl get svc ui
 ```
 
+Validation on HPA and persistance storage testing on Minikube was the same as DigitalOcean and details are captured in the following section.
+
 ## Deployment Information
 
-Live URL on DigitalOcean: http://152.42.144.238/
+> Live URL on DigitalOcean: http://152.42.144.238/
 
 After validating the application locally with Minikube, the project was deployed onto DigitalOcean Kubernetes (DOKS). Although a majority of the project could be directly ported over directly a few modifications specifically with respect to some of the `/yaml` files in the `/infrastructure` location required edits. Hence the simplistic solution to this was to maintain separately:
 
 - `/infrastrcuture/minikube`: For local minikube development
-- `/infrastructure/digital_ocean_kubernetes`: To deploy to cloud containing minor modifications from the minikube folder
+- `/infrastructure/digital_ocean_kubernetes`: To deploy to cloud 
 
-### Authenticating and Intializing DigitalOcean Kubernetes
+### 1. Authenticating and Intializing DigitalOcean Kubernetes
 
 The initial steps to get the project deployed was intializing and authenticating DigitalOcean CLI and Authentication. To do this a personal API token was created in DigitalOcean using Full Access and then initialized using the following:
 
@@ -459,23 +460,16 @@ This process provide `doctl` communication with DigitalOcean but afterwards a se
 
 ```
 doctl kubernetes cluster kubeconfig save ece1779-final-cluster
-
-# To further verify
-kubectl config get-contexts
-kubectl config current-context
-kubectl get nodes
 ```
 
-By this point kubectl was configured with the `do-fra1-ece1779-final-cluster` context and `get nodes` reported `Ready` status to proceed with deployment.
+By this point kubectl was configured with the `do-fra1-ece1779-final-cluster` context (verified using `kubectl config get-contexts`) and `kubectl get nodes` reported `Ready` status to proceed with deployment.
 
-### Conatiner Registry
+### 2. Conatiner Registry
 
-Unlike Minikube, the images cannot be access directly from Docker images that were built locally on the system. Therefore, DigitalOcean Conatiner Registry (DOCR) was used to host the application images created locally. Navigating into the DigitalOcean dashboard, the container registry section was accessed and `ece1779-registry` was created using 500MiB of storage (final images required 170.33MiB). The registry was then authenticated in `doctl` using:
+Unlike Minikube, the images cannot be access directly from Docker images that were built locally on the system. Therefore, DigitalOcean Conatiner Registry was used to host the application images created locally. Navigating into the DigitalOcean dashboard, the container registry section was accessed and `ece1779-registry` was created using 500MiB of storage (final images required 170.33MiB). The registry was then authenticated in `doctl` using:
 
 ```
 doctl registry login
-
-# To further verify
 doctl registry get
 doctl reigstry repository list
 ```
@@ -491,15 +485,11 @@ This means the images could then be pusheh to the remote registry using:
 ```
 docker push registry.digitalocean.com/ece1779-registry/ece1779-api:2.0
 docker push registry.digitalocean.com/ece1779-registry/ece1779-ui-2.0
-
-# To further verify
-doctl registry repository list
-doctl registry repository list-tags ece1779-api
 ```
 
-### Configuring Persistent Storage
+### 3. Configuring Persistent Storage
 
-For local Minikube development, PostgreSQL used a Kubernetes PersistentVolumneClaim but for DigitalOcean uses Volumnes Block Storage. This was created using the DigitalOcean dashboard and set to 5GB which could be inspected using:
+For DigitalOcean the original PersistentVolumneClaim had to be updated to Volumnes Block Storage. This was created using the DigitalOcean dashboard and set to 5GB which could be inspected using:
 
 ```
 kubectl get storageclass
@@ -511,35 +501,41 @@ The `infrastrcture/digital_ocean_kubernetes/pvc.yaml` was also changed from Mini
 kubectl create configmap postgres-init --from-file=init.sql="$ROOT/backend/db/init.sql" --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-### Deploy to Application Services
+### 4. Deploy to Application Services
 
-The final deployment could then be completed using the `deploy.sh` script which will create configure all the needed project the same as with Minikube.
+The final deployment could then be completed using the following script written:
 
 ```
 bash infrastructure/digital_ocean_kubernetes/deploy.sh
 ```
 
-### Validating the DigitalOcean Deployment
+### 5. Validating the DigitalOcean Deployment
 
-Our verification scripts for DigitalOcean are in the `helper_scripts` folder. The folder contains scripts for different checks, along with a main `choose.py` script that lets you use the up and down arrows to select a script and press Enter to run it.
+Verification scripts for are in the `helper_scripts` folder. It contains scripts for different checks, along with a main `choose.py` that allows an up and down arrows selection between test options:
 
 ```
+cd helper_scripts 
+
+python -m venv .venv
+.venv\Scripts\activate.bat
+pip install -r requirements.txt
+
 python helper_scripts/choose.py
 ```
 
-#### Demonstrating Database Persistence
+#### 5.1 Demonstrating Database Persistence
 
-To test persistence, we used `helper_scipts/start_stop_postgres_script.py` to stop the PostgreSQL pod while readings were coming in. Once new readings stopped appearing, we restarted the pod and refreshed the site. Readings from before the shutdown were still there because PostgreSQL came back up with the same volume.
+To test persistence, `helper_scipts/start_stop_postgres_script.py` was used to stop the PostgreSQL pod while readings were coming in. Once new readings stopped appearing, the pods were restarted and the site was refreshed. Readings from before the shutdown were still there because PostgreSQL came back up with the same volume.
 
-#### Horizontal Pod Autoscaling (HPA)
+#### 5.2 Horizontal Pod Autoscaling (HPA)
 
-To test autoscaling, we used `helper_scripts/auto_scale_combined.py` to clear old devices and readings if needed and wait for the ingester count to return to two. We then started a simulation from the UI and used the script’s HPA output to watch CPU usage and see the number of ingesters go up.
+To test autoscaling, `helper_scripts/auto_scale_combined.py` was used to clear old devices and readings if needed and wait for the ingester count to return to two. Afterwards would start a simulation from the UI and used the script’s HPA output to watch CPU usage and see the number of ingesters increases.
 
-### AI Assistance & Verification
+## AI Assistance & Verification
 
-When it comes to AI use in our project, our main goal was verification. We made the design and architecture decisions ourselves. We primarily used AI to review our Kubernetes verification scripts and the code we wrote to extend existing UI templates.
+AI was used in our project with the main goal of verification and miscellaneous code blocks, all architecture decisions were done manually. AI was used to help review the Kubernetes verification scripts and fill in code for existing UI templates.
 
-In [ai-session.md](ai-session.md), we go into more detail about a limitation we ran into during testing. We tried an AI assisted approach where we manually set the ingester count back to two, but the HPA could bump it back up again. We also explain what we looked for when running our verification scripts. While the system was under load, we watched the ingesters’ CPU usage and checked whether the replica count went up. Then, in a separate test, we restarted the PostgreSQL pod and went back to the site to make sure the readings from before the restart were still there.
+In [ai-session.md](ai-session.md), more details are specified on limitation during testing. An AI assisted approach was attempted to manually set the ingester count back to two, but the HPA would bump it back up again. We also explain what we looked for when running our verification scripts. While the system was under load, we watched the ingesters’ CPU usage and checked whether the replica count went up. Then, in a separate test, we restarted the PostgreSQL pod and went back to the site to make sure the readings from before the restart were still there.
 
 ## Individual Contributions
 
