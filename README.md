@@ -209,11 +209,11 @@ The dashboard provide a visualized representation of a workplace floor where reg
 
 #### 2. Device Simulation and Workload Generation
 
-A built-in simulation page provides users a method to specify and generate virtual devices and generate hypothetical value for the purpose of testing the platform's functionality at scale. User can configure, sensor specific information, update intervals and numbers of devices up to 2000 at a time. The simulator will publish its readings from the respective devices through MQTT to demonstrate a practical example of the platform's data ingestion pipeline for different numbers of devices and workloads.
+A built-in simulation page provides users a method to specify and generate virtual devices and generate hypothetical value for the purpose of testing the platform's functionality at scale. User can configure, sensor specific information, update intervals and numbers of devices up to 2000 at a time. The simulator will then publish its readings from the respective devices through MQTT to be stored in PostgreSQL.
 
 #### 3. Client Application
 
-Alongside the simulator, a client application is provided to demonstrate how a real device would connect to the platform. The `client/datawriter.py` script uses psutil to sample the host machine's CPU, RAM and disk usage and writes each value into an output buffer file under outputbuffs/. The `client/exampleclientapp.py` application then reads each sensor's buffer using the readbuffer path and regex defined in `client/exampleconfig.json`, registers the device and sends its readings at the configured update interval.
+Alongside the simulator, a client application is provided to demonstrate how a real device would connect to the platform. The `client/datawriter.py` script uses psutil to sample the host machine's CPU, RAM and disk usage and writes each value into an output buffer file under `outputbuffs/`. The `client/exampleclientapp.py` application then reads each sensor's buffer using the readbuffer path and regex defined in `client/exampleconfig.json`, registers the device and sends its readings at the configured update interval.
 
 #### 4. Sensor Telemetry Collection and Historical Data
 
@@ -227,15 +227,15 @@ The platform includes a dedicated system monitoring dashboard that provides visi
 ---
 #### 1. Security Enhancements (Account Registration and Authentication)
 
-User can register their own accounts and all devices and telemetry data will be directly tied to that user's credentials. When passwords are created, they are hashed using `bycrpt` before stored in the database and successful logins will create a 7-day `sid` cookie is created during successful login and is stored in the `auth_session` table so that the session can be verified without the original token. All incoming requeest get validated again the `auth_session` table and once the user logs out clears the saved cookie. Similarly, browser pages are protected such that without login a user cannot access any of the brower pages containing telemetry.
+User can register their own accounts and all devices and telemetry data will be directly tied to that user's credentials. When passwords are created, they are hashed using `bycrpt` before stored in the database and successful logins will create a 7-day `sid` cookie that is created at successful login and is stored in the `auth_session` table so that the session can be verified. All incoming requeest get validated through `auth_session` and once the user logs out the saved cookie is cleared. Similarly, browser pages are protected such that without login a user cannot access any of the brower pages containing telemetry.
 
 #### 2. Real-Time Functionaliy
 
-The dashboard contains real-time synchronization with the database through websockets so that all information collected from the MQTT ingestors reflects in real-time. Simulated decives publish their sensor readings using `devices/{sessionID}/{deviceID}/telemetry` to the MQTT broker and telemetry is stored in PostgreSQL. During this flow, the ingestors publish events that the manager forwards to the authenticated WebSocket connection. This way newly registered devices can display their real-time information without pooling the database or a page refresh.
+The dashboard contains real-time synchronization with the database through websockets so that all information collected from the MQTT ingestors are reflected in real-time. When devices pass through reading to the MQTT broker the ingestors publish events that the manager forwards to the authenticated WebSocket connections to be updated on the frontend immediately.
 
 #### 3. Auto-scaling and High Availability
 
-Kubernetes Horizontal Pod Autoscaling (HPA) was used to dynamically change the number of ingestors replicas based on CPU utlization. The ingestors are deployed initially with 2 replicas and as the number of devices increases the MQTT broker load balences between them, once 70% CPU utilization is reached then a new ingestor is created to support incoming telemetry.
+Kubernetes Horizontal Pod Autoscaling (HPA) was used to dynamically change the number of ingestors replicas based on CPU utlization. The ingestors are deployed initially with 2 replicas and as the number of devices increases the MQTT broker load balences between them, once 70% CPU utilization was reached then a new ingestor was created to support incoming telemetry.
 
 ---
 
