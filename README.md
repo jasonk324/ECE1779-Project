@@ -2,7 +2,8 @@
 
 > **Course:** ECE1779 – Introduction Cloud Computing (Fall 2026)  
 > **Deployment:** DigitalOcean Kubernetes (DOKS)  
-> **Live application:** [http://152.42.144.238/](http://152.42.144.238/)
+> **Live application:** [http://152.42.144.238/](http://152.42.144.238/)  
+> **Live video:** [Sharepoint Link](https://utoronto-my.sharepoint.com/personal/a_halane_mail_utoronto_ca/_layouts/15/stream.aspx?id=%2Fpersonal%2Fa%5Fhalane%5Fmail%5Futoronto%5Fca%2FDocuments%2FFinal%5FProject%5FDemo%2Emp4&ga=1&referrer=StreamWebApp%2EWeb&referrerScenario=AddressBarCopied%2Eview%2Ee99ca8c8%2D86f8%2D4061%2D9505%2D340158a6ddd7)
 
 ## Team Information
 
