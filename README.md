@@ -4,8 +4,6 @@
 > **Deployment:** DigitalOcean Kubernetes (DOKS)  
 > **Live application:** [http://152.42.144.238/](http://152.42.144.238/)
 
----
-
 ## Team Information
 
 | Team member                    | Student number | Preferred email                |
@@ -14,60 +12,79 @@
 | **Abdisalan Abdullahi Halane** | 1013977546     | a.halane@mail.utoronto.ca      |
 | **Jason Khuu**                 | 500972154      | jason.khuu@mail.utoronto.ca    |
 
----
-
 ## Motivation
 
-Workplace environments such as hospitals and warehouses are examples of institutions that depend on a wide variety of interconnected devices and use software platforms to monitor and manage their operations. However, the range of devices can be developed by different manufacturers and can operate independently of each other. As a result, there is a lack of unified view of the workplace layout that captures all the relevant real-time information that workers need to effectively do their work. A resolution method some will try to correct this is through purchasing all equipment from a single manufacturing that may offer a unified solution, but this method cannot always be practical given the need for different equipment requirements and existing infrastructure. Therefore, there is a need for a centralized platform that is capable of integrating data from a range of different systems and monitored through a single interface.
-
----
+Workplace environments such as hospitals and warehouses are examples of institutions that depend on a wide variety of interconnected devices and use software platforms to monitor and manage their operations. However, the range of devices can be developed by different manufacturers and can operate independently of each other. As a result, there is a lack of unified view of the workplace layout that captures all the relevant real-time information that employees need to effectively do their work. A resolution some may try is to purchase all equipment from a single manufacturing that may offer a unified solution, but this method cannot always be practical due to different equipment requirements and existing infrastructure in place. Therefore, there is a need for a centralized platform that is capable of integrating data from a range of different systems and monitored through a single interface.
 
 ## Objectives
 
-The objective of this project is to address this issue by developing a cloud-based data management platform capable of ingesting data and consolidating real-time data from independent systems. A virtualized version of the workplace environment will be created to demonstrate an example workplace floor plan and the existing devices throughout the space collecting information. By centralizing the data intake and presentation of the information this provides consumers of the information a simplified method to monitor information on a floor they are responsible and able to react sooner and more efficiently.
+The objective of this project is to address this issue by developing a cloud-based data management platform capable of ingesting data and consolidating real-time data from independent systems. A virtualized version of the workplace environment will be created to demonstrate an example workplace floor plan and the existing devices throughout the space collecting telemetry. By centralizing the data intake and presentation, this provides consumers of the information a simplified method to monitor the floor they are responsible and able to react sooner and more efficiently while also providing a method to review trends and statically changes over time.
 
 ---
 
 ## Technical Stack
 
-The application uses a containerized architecture orchestrated by DigitalOcean Kubernetes (DOKS) on cloud and locally with Minikube. Each applicaion component runs independently within their own Kubernetes workload communicate with Kubernetes Services. The frontend provides the user interface made with React.js, while the Manager API made with express.js cordinates all functionalities related to user visualization and interactions, managing interactions with other backend components and the database.
+The application uses a containerized architecture orchestrated by DigitalOcean Kubernetes (DOKS) on cloud and locally with Minikube. Each applicaion component runs independently within their own pod and communicate using Kubernetes services. The frontend is made with React.js, while the Manager API built with Express.js cordinates all user functionalities for it by communicating with necessary backend containers and database value. The following diagram illustrates the overall architecture:
 
-The following diagram illustrates the main communication paths:
-
-```mermaid
+``` mermaid
 flowchart TB
-    U[User Browser]
-    LB[DigitalOcean LoadBalancer]
-    UI[Frontend - Nginx]
-    API[Manager API]
-    SIM[Simulator]
-    MQTT[Mosquitto MQTT Broker]
-    ING[Ingester Replicas]
-    DB[(PostgreSQL)]
-    PROM[Prometheus]
+    %% External clients
+    USER[User Browser]
+    DEVICE[External Physical Devices / Python Client]
 
-    U -->|HTTP :80| LB
-    LB --> UI
-    UI -->|REST API / WebSocket :3000| API
+    %% Public access
+    subgraph PUBLIC["Public Access"]
+        LB_UI[Frontend LoadBalancer]
+        LB_GW[Device Gateway LoadBalancer]
+    end
 
+    %% Kubernetes infrastructure
+    subgraph K8S["DigitalOcean Kubernetes (DOKS)"]
+
+        UI["Frontend - React / Nginx"]
+        API["Manager API - Node.js / Express"]
+        GW["Device Gateway - Node.js / Express"]
+        SIM["Simulator Service - Node.js"]
+        MQTT["Mosquitto MQTT Broker"]
+        ING["Ingester Replicas - Node.js"]
+        DB[("PostgreSQL Database")]
+        PROM["Prometheus Monitoring"]
+
+    end
+
+    %% User application traffic
+    USER -->|HTTP :80| LB_UI
+    LB_UI --> UI
+    UI -->|REST API / WebSocket| API
+
+    %% External device gateway traffic
+    DEVICE -->|HTTP :80| LB_GW
+    LB_GW --> GW
+
+    GW -->|HTTP: Registration / Authentication| API
+    API -->|Registration / Device Validation| DB
+
+    GW -->|MQTT :1883 - Telemetry Publishing| MQTT
+
+    %% Simulator traffic
     API -->|HTTP :4000| SIM
-    API -->|MQTT :1883| MQTT
-    API -->|SQL :5432| DB
+    SIM -->|HTTP :3000 - Device Registration| API
+    SIM -->|MQTT :1883 - Telemetry| MQTT
 
-    SIM -->|HTTP :3000| API
-    SIM -->|MQTT :1883| MQTT
-
+    %% Telemetry ingestion pipeline
     MQTT -->|Shared MQTT Subscription| ING
     ING -->|SQL :5432| DB
     ING -->|User Events| MQTT
     MQTT -->|Live Events| API
 
-    PROM -.->|Scrape /metrics/prometheus| API
-    PROM -.->|Scrape /metrics/prometheus| ING
-    PROM -.->|Scrape /metrics/prometheus| SIM
+    %% Monitoring
+    PROM -.->|Scrape Metrics| API
+    PROM -.->|Scrape Metrics| ING
+    PROM -.->|Scrape Metrics| SIM
 ```
 
-The primary telemety flow of data within this architecture is made to service data collection from the devices and make it easily accessible to the user, this is done as follow:
+
+This architecture is designed to prioritize the flow of data from devices to be easily accessible to the user, for a simulated device this flow is as follow:
 
 1. **Simulated device** from Simulator sends data to the MQTT broker
 2. **MQTT Broker** handles delegation to a specific ingestor pod
@@ -76,27 +93,28 @@ The primary telemety flow of data within this architecture is made to service da
 5. **Manager API** detects the change and users websockets to notify frontend
 6. **Frontend** recieves update from the manager to display the change in data
 
-This flow helps decouple the data ingestion flow from the manager so that data ingestion can be easily **scaled indepedently** of the manager's adminstrative services for the user interface. This Each of the services are made available using the following internal endpoints:
+For an external client device the flow is very similar, except for step 1: **External device** after being registered with the Manager API communicates to the MQTT broker through the `Device Gateway` set to Loadbalencer to provide an external API for devices to communicate to the ingestors through. 
+
+This was designed specifically to decouple the data ingestion from the manager so that ingestors could be **scaled indepedently** of the manager's adminstrative services for the user interface. The summary of all container created are summarized below:
 
 | Component   | Container Image           | Kubernetes Workload       | Service Type | Internal Endpoint |
 | ----------- | ------------------------- | ------------------------- | ------------ | ----------------- |
 | Frontend    | `ece1779-api:ui-2.0`      | Deployment                | LoadBalancer | `ui:80`           |
 | Manager API | `ece1779-api:2.1`         | Deployment                | ClusterIP    | `api:3000`        |
-| Simulator   | `ece1779-api:2.0`         | Deployment                | ClusterIP    | `simulator:4000`  |
+| Simulator	  | `ece1779-api:2.0`	        | Deployment	              | ClusterIP    |	`simulator:4000`
+| Device Gateway | `ece1779-api:gateway-4.0` | Deployment             | LoadBalancer | `device-gateway:80` |
 | Ingester    | `ece1779-api:2.0`         | Deployment (2–8 replicas) | No Service   | Pod IP:`5000`     |
 | PostgreSQL  | `postgres:17`             | StatefulSet               | ClusterIP    | `postgres:5432`   |
 | MQTT Broker | `eclipse-mosquitto:2`     | Deployment                | ClusterIP    | `mqtt:1883`       |
 | Prometheus  | `prom/prometheus:v3.13.5` | Deployment                | ClusterIP    | `prometheus:9090` |
 
-The only `LoadBalencer` service type is the frontend to be accessible to end users whereas the rest are `ClusterIP` as they are only meant to be accessible internally within Kubernetes. The frontend's Nginx server proxies for `api` and `ws` (for **web socket** endpoints) request the internal Manager API at `api:3000` to allow the users within the browser to interact with and view information from the backend components.
-
-When creating the images for each each docker component, Manager API, Simulator and Simulator share the same `ece177-api` backend image when built, although within this image different Node.js endpoints are still executed separtely. This is to avoid creating separate iamges that share all the same application dependencies. As well, mentioned in the table the **persistent database** PostgreSQL uses a StatefulSet and a DigitalOcean Block Storage PVC, allowing the database to retain its state independently of individual Pod lifecycles.
+The only `LoadBalencer` service type is the `Frontend` and `Device Gateway` to be accessible to dashboard users and client device respectively. The rest are `ClusterIP` and meant to only be accessible internally within Kubernetes. The frontend's Nginx server proxies `api` and `ws` (for **web socket** endpoints) request the internal Manager API at `api:3000` to allow http and websocket request. Also, `Manager API`, `Simulator` and `Ingestor` all share the same `ece177-api` image since they all share the same dependencies. As well, the **persistent database** PostgreSQL is specified to be a StatefulSet since it separately uses DigitalOcean Block Storage meaning its state acts indepenetly of the rest of the components lifecycles.
 
 ### Component Specifics
-
+---
 #### Manager API
 
-The Manager API endpoint handles all user interactive functionalities and its endpoints are documented in the following table:
+The `Manager API` endpoint handles all user interactive functionalities and its endpoints are documented in the following table:
 
 | HTTP     | Endpoint                           | Authentication                     | Description                             |
 | -------- | ---------------------------------- | ---------------------------------- | --------------------------------------- |
@@ -120,7 +138,7 @@ The Manager API endpoint handles all user interactive functionalities and its en
 
 #### Simulator Service
 
-The simulator is responsible for generating virtual devices with the Manager API (which also validating that the request has a `SIMULATOR_SERVICE_TOKEN`) and publishing its simulated sensor reading through the the MQTT broker. The following endpoints are documented in the following table:
+The `Simulator` was responsible for generating virtual devices with the `Manager API` (which get validated with a `SIMULATOR_SERVICE_TOKEN`) and published the simulated sensor reading through the the MQTT broker. Its endpoints are documented in the following table:
 
 | HTTP Method | Endpoint              | Authentication         | Description                   |
 | ----------- | --------------------- | ---------------------- | ----------------------------- |
@@ -132,7 +150,7 @@ The simulator is responsible for generating virtual devices with the Manager API
 
 #### MQTT Broker
 
-The Mostquitto provides MQTT messaging between simulated devices, ingestors and Manager API. The following endpoints it supports are documented below:
+The MQTT Broker provides messaging between `devices`, `ingestors` and `Manager API`. Its topics are documented below:
 
 | MQTT Topic                                 | Publisher           | Subscriber          | Purpose                             |
 | ------------------------------------------ | ------------------- | ------------------- | ----------------------------------- |
@@ -145,7 +163,7 @@ The Mostquitto provides MQTT messaging between simulated devices, ingestors and 
 
 #### Ingestor Service
 
-The ingestor processes incoming request to the MQTT broker to store data into PostgreSQL. Each replica exposes a light weight endpoint for health monitoring which are documented in the following table:
+The `ingestor` processes incoming telemetry to store data into PostgreSQL. Each replica exposes a light weight endpoint for health monitoring which are documented in the following table:
 
 | HTTP Method | Endpoint              | Description                                      |
 | ----------- | --------------------- | ------------------------------------------------ |
@@ -155,7 +173,7 @@ The ingestor processes incoming request to the MQTT broker to store data into Po
 
 #### Prometheus
 
-Prometheus provides infrastructure metrics for the Manager API, Simulator, and Ingester services. Discovered Post labelled `api`, `ingester`, and `simulator` will be scraped at the allocated interval and provide visibility into performance, telemetry and resource utiliaztion.
+Prometheus provides infrastructure metrics for the `Manager API`, `Simulator`, and `Ingester` services. Periodically data will be scraped at the allocated time interval to provide visibility into performance, telemetry and resource utiliaztion on each service
 
 | Configuration       | Value                            |
 | ------------------- | -------------------------------- |
@@ -170,23 +188,21 @@ Prometheus provides infrastructure metrics for the Manager API, Simulator, and I
 
 #### PostgreSQL Database Scheme
 
-The application uses PostgreSQL to maintain relational data persistence across users, simulation sessions, devices, and sensor telemetry. The database schema is defined in `backend/db/init.sql` and automatically initialized when PostgreSQL starts with an empty data directory. The summary of each table is documented in the following table:
+The application uses PostgreSQL to maintain relational data across users, simulation sessions, devices, and sensor telemetry. The database schema was defined in `backend/db/init.sql` and the summary of each table is documented in the following table:
 
-| Table             | Primary Key | Foreign Keys                 | Purpose                                                                                            |
-| ----------------- | ----------- | ---------------------------- | -------------------------------------------------------------------------------------------------- |
-| `users`           | `id`        | —                            | Stores registered user accounts and hashed passwords.                                              |
-| `sessions`        | `id`        | `user_id → users.id`         | Stores user-owned simulation sessions, including their status and timestamps.                      |
-| `devices`         | `id`        | `session_id → sessions.id`   | Stores device configurations, floor coordinates, and telemetry update intervals.                   |
-| `sensor_info`     | `id`        | `device_id → devices.id`     | Defines the sensors associated with each device, including their data types and measurement units. |
-| `sensor_readings` | `id`        | `sensor_id → sensor_info.id` | Stores historical sensor readings, timestamps, event identifiers, and JSON-formatted values.       |
-| `auth_sessions`   | `id`        | `user_id → users.id`         | Stores hashed authentication tokens and their expiration timestamps.                               |
-
----
+| Table             | Foreign Keys                 | Purpose                                                                                            |
+| ----------------- | ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| `users`           | —                            | Registered user accounts and hashed passwords.                                                    |
+| `sessions`        | `user_id → users.id`         | User-owned simulation sessions, including their status and timestamps.                             |
+| `devices`         | `session_id → sessions.id`   | Device configurations, floor coordinates, and telemetry update intervals.                         |
+| `sensor_info`     | `device_id → devices.id`     | Defines the sensors associated with each device, including their data types and measurement units. |
+| `sensor_readings` | `sensor_id → sensor_info.id` | Historical sensor readings, timestamps, event identifiers, and JSON-formatted values.             |
+| `auth_sessions`   | `user_id → users.id`         | Hashed authentication tokens and their expiration timestamps.                                      |
 
 ## Features
 
 ### Core Features
-
+---
 #### 1. Virtual Floor Plan and Device Visualization
 
 The dashboard provide a visualized representation of a workplace floor where registered devices are displayed according to their allocated X and Y coordinates. Users can view device loactions, identify multiple devices on the same position and click on a device to see its specific data. This is presented next to a summary panel containing the real-time telemetry on each device.
@@ -208,7 +224,7 @@ Aside from viewing only the real-time metrics of a device a user can also view t
 The platform includes a dedicated system monitoring dashboard that provides visibility about the health and activity of all the backend components. The user can inspect database connectivity, ingestor quantity and utlization, manager and simulator health, message processing rates, proessing latency and resource utilization. Additionally, data retention policy is displayed to show how long historical sensor readings are stored, with an automatic clean up after a particular duration (required for submission purposes, otherwise database on DigitalOcean would get get full quickly).
 
 ### Advanced Features
-
+---
 #### 1. Security Enhancements (Account Registration and Authentication)
 
 User can register their own accounts and all devices and telemetry data will be directly tied to that user's credentials. When passwords are created, they are hashed using `bycrpt` before stored in the database and successful logins will create a 7-day `sid` cookie is created during successful login and is stored in the `auth_session` table so that the session can be verified without the original token. All incoming requeest get validated again the `auth_session` table and once the user logs out clears the saved cookie. Similarly, browser pages are protected such that without login a user cannot access any of the brower pages containing telemetry.
@@ -223,9 +239,7 @@ Kubernetes Horizontal Pod Autoscaling (HPA) was used to dynamically change the n
 
 ---
 
-## User Guide
-
-Open the application at http://152.42.144.238/
+## User Guide ([Live Dashboard](http://152.42.144.238/))
 
 ### 1. Register and Login
 
@@ -416,17 +430,6 @@ minikube tunnel -p ece1779
 kubectl get svc ui
 ```
 
-### Checking Autoscaling in Minikube
-
-Within `infrastrcuture/minikube/ingestor.yaml`, specifies that HPA scaling behavior and can be reviewed using:
-
-```
-kubectl get hpa
-kubectl describe hpa ingestor
-```
-
-To assess this functionality the most simplistic method is navigating to the UI, reviewing the "Simulate" tab and simulating over 2000+ devices. Going into the system page afterwards, the system information can be reviewed and the number of ingestors will gradually increase to accomodate the new device connections as they get created.
-
 ## Deployment Information
 
 Live URL on DigitalOcean: http://152.42.144.238/
@@ -526,11 +529,11 @@ python helper_scripts/choose.py
 
 #### Demonstrating Database Persistence
 
-To test persistence, we used `start_stop_postgres_script.py` to stop the PostgreSQL pod while readings were coming in. Once new readings stopped appearing, we restarted the pod and refreshed the site. Readings from before the shutdown were still there because PostgreSQL came back up with the same volume.
+To test persistence, we used `helper_scipts/start_stop_postgres_script.py` to stop the PostgreSQL pod while readings were coming in. Once new readings stopped appearing, we restarted the pod and refreshed the site. Readings from before the shutdown were still there because PostgreSQL came back up with the same volume.
 
 #### Horizontal Pod Autoscaling (HPA)
 
-To test autoscaling, we used `auto_scale_combined.py` to clear old devices and readings if needed and wait for the ingester count to return to two. We then started a simulation from the UI and used the script’s HPA output to watch CPU usage and see the number of ingesters go up.
+To test autoscaling, we used `helper_scripts/auto_scale_combined.py` to clear old devices and readings if needed and wait for the ingester count to return to two. We then started a simulation from the UI and used the script’s HPA output to watch CPU usage and see the number of ingesters go up.
 
 ### AI Assistance & Verification
 
